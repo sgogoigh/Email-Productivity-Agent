@@ -67,6 +67,9 @@ export function EmailAgentChat({
   const [tone, setTone] = useState("polite and professional");
   const [query, setQuery] = useState("");
   const [copiedConv, setCopiedConv] = useState(false);
+  // F8: after "New" the parent clears the conversation id; without this flag a null id
+  // means "show all history", so the old transcript stayed on screen.
+  const [freshConversation, setFreshConversation] = useState(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
 
   const effectiveScope: "email" | "inbox" =
@@ -76,7 +79,14 @@ export function EmailAgentChat({
 
   const visibleMessages = activeConversationId
     ? messages.filter((m) => m.conversation_id === activeConversationId)
-    : messages;
+    : freshConversation
+      ? []
+      : messages;
+
+  const handleNewConversation = () => {
+    setFreshConversation(true);
+    onNewConversation();
+  };
 
   useEffect(() => {
     if (typeof scrollEndRef.current?.scrollIntoView === "function") {
@@ -131,7 +141,7 @@ export function EmailAgentChat({
             <button
               type="button"
               disabled={busy}
-              onClick={onNewConversation}
+              onClick={handleNewConversation}
               title="Start a fresh conversation ID"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >

@@ -157,9 +157,25 @@ Email-Productivity-Agent/
 
 ### Phase 3: Documentation & Verification
 - [x] Write comprehensive root `README.md` (setup, running backend & UI, loading Mock Inbox, configuring prompts, usage examples, Docker deployment)
-- [x] Backend unit & API integration tests (`pytest` — 7/7 passed)
-- [x] Frontend typecheck, lint, unit/component tests (`vitest` — 3/3 passed), and production `next build`
-- [x] Live End-to-End verification against running FastAPI + Gemini API + Next.js servers (`E2E-1` through `E2E-8` verified)
+- [x] Backend unit & API integration tests (`pytest` — 67/67 passed, offline, as of 2026-12-30; was 8 before the fixes below)
+- [x] Frontend typecheck, lint, unit/component tests (`vitest` — 17/17 passed as of 2026-12-30; was 3), and production `next build` (build not re-run after the 2026-12-30 fixes)
+- [x] Live End-to-End verification against running FastAPI + Gemini API + Next.js servers (`E2E-1` through `E2E-8` verified; before the 2026-12-30 fixes, not re-run against a live provider since)
+
+### Phase 4: Review fixes (2026-12-30)
+Fixes and additive guards from the 2026-12-30 code review; each has tests (see `backend/docs/BACKEND_DESIGN.md` §5 and `frontend/docs/FRONTEND_DESIGN.md` §3A).
+- [x] Inbox-scope chat sends each email's extracted tasks and a 300-char body snippet, so *"What tasks do I need to do?"* works on a real LLM.
+- [x] Malformed LLM responses (missing `choices`/`candidates`, `null` content, non-object JSON, Gemini safety block) are handled: chat 200 with `error`, draft 502, process counts an error; no more false 404 / 500.
+- [x] Prompt-injection mitigation: email text fenced as untrusted data in every real-LLM prompt; LLM markdown never renders images (closes the auto-fetch exfiltration channel).
+- [x] Abuse/cost guards: optional `API_AUTH_TOKEN`, per-client `RATE_LIMIT_PER_MINUTE` (default 20), global `LLM_DAILY_CALL_BUDGET` (default 500, non-mock calls only, fails closed), `TRUST_FORWARDED_FOR`; CORS no longer falls back to `*`.
+- [x] Custom Prompt Brain prompts now affect ingestion and drafts (appended as "additional user rules").
+- [x] Mock chat draft no longer pastes the chat command into the email body.
+- [x] Reloading the mock inbox / replace-upload keeps saved drafts linked to re-ingested emails.
+- [x] UI keeps unsaved prompt and draft edits when lists refresh; **New** conversation shows an empty transcript.
+- [x] Duplicate prompt key returns 409 (was 500); design doc corrected: no automatic LLM retry.
+- [x] Gemini API key sent in the `x-goog-api-key` header, not the URL.
+- [x] Extraction failure logs `extract_actions` and keeps the new category.
+- [x] `/api/health` reports `degraded` (not 500) on DB failure; unhandled exceptions emit an `http_request_failed` JSON log line.
+- [ ] Demo video (5-10 min) covering load inbox, prompt edits, processing, chat and drafts — human task, not yet recorded.
 
 ---
 

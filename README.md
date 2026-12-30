@@ -62,7 +62,16 @@ LLM_ALLOW_MOCK_FALLBACK=true
 DATABASE_URL=sqlite:///data/email_agent.db   # Or postgresql+psycopg://user:pass@host:5432/dbname
 LOG_LEVEL=INFO
 LOG_FILE_PATH=logs/backend.log
+
+# Request guards (defaults shown; they keep local dev and the mock demo working)
+API_AUTH_TOKEN=            # empty = disabled; when set, /api/* (except GET /api/health) needs "Authorization: Bearer <token>"
+RATE_LIMIT_PER_MINUTE=20   # per client, on POST /api/agent/chat, /api/drafts/generate, /api/inbox/process; 0 = off
+LLM_DAILY_CALL_BUDGET=500  # non-mock LLM calls per UTC day (from llm_execution_logs); 0 = off
+TRUST_FORWARDED_FOR=false  # true only behind a trusted proxy
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000   # empty = no browser origin allowed (no wildcard)
 ```
+
+> **Mock mode needs all three keys unset.** `LLM_PROVIDER=mock` is overridden to `gemini`/`openai` whenever `LLM_API_KEY` is empty and `GEMINI_API_KEY` or `OPENAI_API_KEY` is set (in the environment, `backend/.env` or the repo-root `.env`). For guaranteed offline mock mode leave `LLM_API_KEY`, `GEMINI_API_KEY` and `OPENAI_API_KEY` all empty, and confirm `GET /api/health` returns `"llm_mode": "mock"`.
 
 ### 2. Frontend Setup (`frontend/`)
 
@@ -75,6 +84,7 @@ copy .env.example .env.local
 Ensure `frontend/.env.local` points to your backend URL:
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+# NEXT_PUBLIC_API_AUTH_TOKEN=   # only if the backend sets API_AUTH_TOKEN; inlined into the public bundle, not a secret
 ```
 
 ---
@@ -159,19 +169,22 @@ docker run -d -p 3000:3000 --name email-frontend email-agent-frontend
 - **Database Engine (SQLAlchemy 2.x Core):** Defaults to SQLite in WAL mode (`sqlite:///data/email_agent.db`) for zero-config local persistence and supports PostgreSQL (`DATABASE_URL=postgresql+psycopg://...`) via connection pooling in production.
 - **Structured JSON Logging:** FastAPI requests (`X-Request-ID`, `X-Response-Time-Ms`), database health pings, and LLM executions emit structured JSON lines to stdout and `backend/logs/backend.log`.
 - **Conversation & Quality Tracking:** Every agent chat session persists a unique `conversation_id` linked to `email_id`, per-turn `latency_ms`, and thumbs-up/down `quality_rating` feedback (`+1` / `-1`).
+- **Security & abuse limits:** optional shared API token (`API_AUTH_TOKEN`), per-client rate limit on the three LLM routes (429 + `Retry-After`), a global daily budget of non-mock LLM calls (429 when exhausted, 503 if the check itself fails), no CORS wildcard, email text fenced as untrusted data in every real-LLM prompt, and no image rendering in LLM markdown. Details: [backend/docs/BACKEND_DESIGN.md](backend/docs/BACKEND_DESIGN.md) ("Request Guards") and [frontend/docs/FRONTEND_DESIGN.md](frontend/docs/FRONTEND_DESIGN.md).
+- **Custom prompts** created in the Prompt Brain are appended to the categorization, action-item and auto-reply prompts as "additional user rules", so they change ingestion and drafts as well as chat.
 - **Observability API & UI Tab:** Inspect live metrics, conversation sessions, DB connectivity, and LLM trace logs (with `prompt_hash` and token counts) in the **Observability & DB** tab or via `/api/observability/db-status`, `/api/observability/metrics`, `/api/observability/conversations`, `/api/observability/logs`, and `POST /api/observability/messages/{id}/feedback`.
 
 ---
 
 ## Running Tests
 
-**Backend (`pytest`):**
+**Backend (`pytest`, 67 tests, offline):**
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 ```
+Tests build their own `Settings` with all three API keys blank and fake `httpx.AsyncClient.post` for real-provider paths, so they never call an LLM even if `backend/.env` holds a key.
 
-**Frontend (`vitest`, `tsc`, `eslint`, `next build`):**
+**Frontend (`vitest` 17 tests, `tsc`, `eslint`, `next build`):**
 ```powershell
 cd frontend
 npm run typecheck

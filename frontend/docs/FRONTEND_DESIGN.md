@@ -50,7 +50,17 @@ A clean 3-column / tabbed responsive productivity workspace:
   - Running ingestion refreshes both the email list and selected email detail.
   - Saving or generating a draft updates the Drafts Studio count and links the draft to the source email.
 - **Graceful Error Banners**:
-  - Non-blocking dismissible alerts if the backend is unreachable or an LLM call returns an error, preserving any unsaved editor input.
+  - Non-blocking dismissible alerts if the backend is unreachable or an LLM call returns an error, preserving any unsaved editor input. Backend guard responses surface their `detail` the same way (401 `Missing or invalid API token`, 429 `Rate limit exceeded; try again shortly` / `Daily LLM budget exhausted`, 503 `LLM budget check unavailable`).
+- **Unsaved edits are preserved across list refreshes**:
+  - Prompt Brain keeps the last server templates in a ref; when the prompt list is re-fetched, a card whose local text differs from the previous server value (unsaved edit) keeps it, other cards take the new server value. **Reset Defaults** replaces every card.
+  - Drafts Studio reloads the editor only when the selected draft's `id` or `updated_at` changes, not when the parent rebuilds the drafts array.
+  - Email Agent Chat: after **New**, the transcript is empty until the first turn of the new conversation returns its `conversation_id`; on initial load with no conversation the full history is shown.
+- **Markdown safety (`MarkdownContent`)**: LLM output (chat answers, category reasons) is rendered with `react-markdown` without raw HTML and with `img` disallowed, so `![x](https://...)` in model output never triggers a network fetch. Links still need a click and open with `rel="noopener noreferrer"`.
+- **Optional API token**: when `NEXT_PUBLIC_API_AUTH_TOKEN` is set at build time, `api.ts` sends `Authorization: Bearer <token>` to match the backend's `API_AUTH_TOKEN`. `NEXT_PUBLIC_*` values are inlined into the public JS bundle, so this is **not a secret** from anyone who can load the frontend; it only keeps the bare backend URL closed when the frontend itself sits behind platform auth. Never put a real secret in a `NEXT_PUBLIC_*` variable. Default: unset (no header).
+
+## 3A. Tests
+
+`npm test` (Vitest + React Testing Library) runs **17** tests: `tests/app.test.tsx` (3, page-level flows), `tests/fix_markdown.test.tsx` (3, images never render, links/bold/tables still do), `tests/fix_state.test.tsx` (8, unsaved prompt/draft edits survive refreshes, selection and reset still load server values, New conversation shows an empty transcript), `tests/fix_api_auth.test.ts` (3, optional bearer header, guard error details surfaced). `npm run typecheck` and `npm run lint` are clean.
 
 ---
 
@@ -60,3 +70,4 @@ A clean 3-column / tabbed responsive productivity workspace:
 - Exposes port `3000`
 - Build/runtime environment variable:
   - `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000`
+  - Note: `api.ts` reads `NEXT_PUBLIC_API_BASE_URL` (and the optional `NEXT_PUBLIC_API_AUTH_TOKEN`) in client components, so Next inlines them at `next build`; setting them only at container runtime has no effect.

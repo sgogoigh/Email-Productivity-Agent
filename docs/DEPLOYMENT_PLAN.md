@@ -214,3 +214,51 @@ Execute against the live HTTPS endpoints immediately after cutover:
 1. **Frontend Rollback:** Re-point traffic to previous Vercel deployment or previous Cloud Run revision (`gcloud run services update-traffic email-agent-frontend --to-revisions=PREVIOUS=100`).
 2. **Backend Rollback:** Route traffic back to the prior container image digest (`v(N-1)`). Schema updates in `database.py` are additive (`ADD COLUMN IF NOT EXISTS` style), so previous backend versions remain backward-compatible with new columns.
 3. **Database Rollback (if data corruption occurred):** Restore PostgreSQL from the latest pre-release PITR snapshot before re-enabling write traffic.
+
+---
+
+## 9. Pre-deployment requirements (from 2026-12-30 review)
+
+Additive to the sections above; where this section and an earlier line disagree, this section reflects the current code. Already fixed in code (no deploy action needed): Gemini key moved to a header, malformed LLM responses handled, prompts fence email content, markdown images disabled, mock reload keeps draft links, `/api/health` emits `degraded`, unhandled exceptions logged as `http_request_failed`, CORS has no wildcard fallback.
+
+**Decisions and human-only steps (the developer):**
+- [ ] Choose the exposure model before deploying: (a) public demo in **mock mode** (zero LLM cost; anyone can still reset shared demo data), (b) public with a real LLM plus the guards below and a provider-side cap, or (c) private, with platform auth in front of both services.
+- [ ] Set a quota or budget alert on the provider key in the provider console. It is the only cap that also covers a bug in the in-app guards.
+
+**Backend environment (additions to §3.1):**
+
+| Variable | Recommended public value | Notes |
+| :--- | :--- | :--- |
+| `API_AUTH_TOKEN` | a random secret (option c) or empty (a/b) | When set, `/api/*` except `GET /api/health` needs `Authorization: Bearer <token>`. The frontend sends it only via the build-time `NEXT_PUBLIC_API_AUTH_TOKEN`, which is public in the JS bundle, so it protects the backend only when the frontend itself is private. |
+| `RATE_LIMIT_PER_MINUTE` | `20` | Per client on the three LLM routes; per instance (in-process). |
+| `LLM_DAILY_CALL_BUDGET` | `200` | Non-mock calls per UTC day, global across instances sharing one DB. One request can overshoot by up to 32 calls (full `process`). |
+| `TRUST_FORWARDED_FOR` | `true` behind Cloud Run / Render | Otherwise every client shares the proxy's address. Uses the right-most `X-Forwarded-For` entry; confirm the platform appends the client IP there (UNVERIFIED per host). |
+| `OPENAI_API_KEY` | secret | For `LLM_PROVIDER=openai`. |
+| `LLM_BASE_URL` | provider URL | Required for `openai_compatible`. |
+| `CORS_ORIGINS` | exact frontend origin(s) | Must be non-empty: an empty value now blocks every browser origin. |
+| `LLM_TIMEOUT_SECONDS` | `30` (default) | Prefer the default over the `45` in §3.1 for public use. |
+
+- **Mock mode** requires **all three** of `LLM_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` unset (`LLM_PROVIDER=mock` alone is overridden when a provider key is present). Verify `GET /api/health` → `llm_mode: "mock"`.
+- `PORT` is consumed by the Dockerfile's shell command, not by Python.
+- Pass secrets with `--env-file` (file kept outside the repo) or the platform secret manager, not `docker run -e KEY=...` (shell history, `docker inspect`).
+
+**SQLite volume path (corrects §3.1/§4):** do **not** mount a volume at `/app/data`; it hides the seed files (`mock_inbox.json`, `default_prompts.json`) and startup fails. Mount at `/app/state` and set `DATABASE_PATH=/app/state/email_agent.db`. Keep one instance / one worker. Cloud Run has no persistent local disk, so use Postgres there.
+
+**Frontend build (corrects §3.2):** `NEXT_PUBLIC_API_BASE_URL` (and `NEXT_PUBLIC_API_AUTH_TOKEN`, if used) are **build-time only**; setting them at runtime has no effect. After the production build, `grep -rl "localhost:8000" frontend/.next/static` must print nothing. Never put a real secret in a `NEXT_PUBLIC_*` variable. Dry-run the Cloud Build config in §6; if the `./frontend` context fails inside `gcloud builds submit ./frontend`, use `.`.
+
+**Pre-deploy gate additions (§7.1):**
+- [ ] `cd backend && .venv/Scripts/python -m pytest -q` → 67 passed; `cd frontend && npm ci && npm test && npm run typecheck && npm run lint` → 17 passed, clean. (`npm ci` must succeed so the Dockerfile's `npm install` fallback never runs.)
+- [ ] Postgres is not covered by the test suite (the budget count query and the reload `NOT IN` delete are plain SQLAlchemy Core but UNVERIFIED on Postgres): run the suite once against a throwaway Postgres, or accept the risk explicitly.
+
+**Post-deploy smoke additions (§7.2):**
+- [ ] `curl -X POST https://<backend>/api/inbox/load-mock` once → `loaded_count: 16` (nothing seeds emails on deploy; prompt seeding inserts missing default keys on every start and never overwrites).
+- [ ] Preflight from an unlisted origin (`curl -sI -X OPTIONS -H "Origin: https://evil.example" -H "Access-Control-Request-Method: POST" https://<backend>/api/agent/chat`) returns no `access-control-allow-origin`.
+- [ ] One chat turn returns `"error": null` and the newest `GET /api/observability/logs?limit=1` row has `status: "success"` with the configured provider (the only LLM readiness proof; `/api/health` reads `llm_mode` from config).
+- [ ] 21 chat POSTs within a minute from one client → the 21st returns 429 with `Retry-After`.
+- [ ] If `API_AUTH_TOKEN` is set: a request without the token → 401; `GET /api/health` still 200.
+
+**Timeouts and alerts (corrects §8.1):** a full `/api/inbox/process` is about 2 LLM calls × 16 emails ≈ 120 s at measured Gemini latency (worst case 32 × timeout). Split the latency alert: chat p95 > 15 s; process p95 > 180 s. Set Cloud Run backend `--timeout=600`; check other hosts' request limits. The `degraded` health alert now works (DB failure → HTTP 200 `status: "degraded"`); also alert on `http_request_failed` log lines and on 429 `Daily LLM budget exhausted`.
+
+**Logging:** leave `LOG_FILE_PATH` at its default in containers and rely on stdout (the file is ephemeral). Optionally run uvicorn with `--no-access-log`, since the app already logs every request as JSON.
+
+**Rollback note (§8.2):** `database.py` inspects columns and runs `ALTER TABLE` for `chat_messages` only; `create_all` never alters existing tables. The 2026-12-30 fixes add no schema change and only optional env vars, so the prior image stays compatible.

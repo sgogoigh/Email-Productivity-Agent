@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Check,
   Copy,
@@ -69,17 +69,26 @@ export function DraftsStudio({
   const [newInstruction, setNewInstruction] = useState("");
   const [newEmailRef, setNewEmailRef] = useState<string>("");
 
+  // F8: the parent rebuilds the drafts array after every save/generate, so the draft object
+  // identity changes even when the open draft did not. Reload the editor only when a different
+  // draft is selected or the open draft changed on the server (id / updated_at).
+  const activeDraftRef = useRef(activeDraft);
+  activeDraftRef.current = activeDraft;
+  const activeDraftId = activeDraft?.id ?? null;
+  const activeDraftUpdatedAt = activeDraft?.updated_at ?? null;
+
   useEffect(() => {
-    if (activeDraft) {
-      setSubject(activeDraft.subject);
-      setBody(activeDraft.body);
-      setFollowupsText(activeDraft.suggested_followups.join("\n"));
+    const draft = activeDraftRef.current;
+    if (draft) {
+      setSubject(draft.subject);
+      setBody(draft.body);
+      setFollowupsText(draft.suggested_followups.join("\n"));
     } else {
       setSubject("");
       setBody("");
       setFollowupsText("");
     }
-  }, [activeDraft]);
+  }, [activeDraftId, activeDraftUpdatedAt]);
 
   const handleSaveChanges = async (e: React.FormEvent) => {
     e.preventDefault();

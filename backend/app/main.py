@@ -8,7 +8,9 @@ from typing import AsyncIterator, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app import guards
 from app.config import Settings, get_settings
 from app.database import create_db_engine, init_database
 from app.logging_config import configure_logging, request_id_ctx
@@ -26,6 +28,7 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     store = EmailStore(engine)
     llm_gateway = LLMGateway(settings)
     agent_service = EmailAgentService(store=store, llm=llm_gateway)
+    rate_limiter = guards.SlidingWindowRateLimiter(settings.rate_limit_per_minute)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -37,9 +40,22 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
                 "extra_fields": {
                     "dialect": engine.dialect.name,
                     "llm_mode": settings.effective_llm_mode,
+                    "auth_enabled": bool(settings.api_auth_token.strip()),
+                    "rate_limit_per_minute": settings.rate_limit_per_minute,
+                    "llm_daily_call_budget": settings.llm_daily_call_budget,
                 }
             },
         )
+        if not settings.cors_origin_list:
+            logger.warning(
+                "cors_origins_empty",
+                extra={"extra_fields": {"detail": "CORS_ORIGINS is empty; no browser origin is allowed"}},
+            )
+        if not settings.api_auth_token.strip():
+            logger.info(
+                "api_auth_disabled",
+                extra={"extra_fields": {"detail": "API_AUTH_TOKEN is empty; /api routes are open (local dev default)"}},
+            )
         yield
         engine.dispose()
 
@@ -54,6 +70,45 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
     app.state.store = store
     app.state.llm_gateway = llm_gateway
     app.state.agent_service = agent_service
+    app.state.rate_limiter = rate_limiter
+
+    # Registered before the logging middleware so it runs inside it: every 401/429/503 it
+    # returns is still logged as an http_request line and carries X-Request-ID.
+    @app.middleware("http")
+    async def request_guard_middleware(request: Request, call_next):
+        method, path = request.method, request.url.path
+        expected_token = settings.api_auth_token.strip()
+        if expected_token and guards.requires_auth(method, path):
+            if not guards.token_matches(guards.extract_token(request), expected_token):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Missing or invalid API token"},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+        if guards.is_llm_route(method, path):
+            retry_after = rate_limiter.hit(guards.client_key(request, settings.trust_forwarded_for))
+            if retry_after is not None:
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Rate limit exceeded; try again shortly"},
+                    headers={"Retry-After": str(retry_after)},
+                )
+            if settings.llm_daily_call_budget > 0:
+                try:
+                    used = guards.count_llm_calls_today(engine)
+                except Exception:
+                    logger.exception("llm_budget_check_failed")
+                    # Fail closed: an unknown spend must not allow more paid calls.
+                    return JSONResponse(
+                        status_code=503,
+                        content={"detail": "LLM budget check unavailable"},
+                    )
+                if used >= settings.llm_daily_call_budget:
+                    return JSONResponse(
+                        status_code=429,
+                        content={"detail": "Daily LLM budget exhausted"},
+                    )
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_logging_middleware(request: Request, call_next):
@@ -77,12 +132,28 @@ def create_app(custom_settings: Optional[Settings] = None) -> FastAPI:
                 },
             )
             return response
+        except Exception as exc:
+            logger.error(
+                "http_request_failed",
+                exc_info=exc,
+                extra={
+                    "extra_fields": {
+                        "method": request.method,
+                        "path": request.url.path,
+                        "status_code": 500,
+                        "duration_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                        "error_type": type(exc).__name__,
+                    }
+                },
+            )
+            raise
         finally:
             request_id_ctx.reset(token)
 
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origin_list or ["*"],
+        # No wildcard fallback: an empty CORS_ORIGINS allows no browser origin (logged at startup).
+        allow_origins=settings.cors_origin_list,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

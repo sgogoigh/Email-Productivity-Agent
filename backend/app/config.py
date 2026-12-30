@@ -38,6 +38,17 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 30.0
     llm_allow_mock_fallback: bool = True
 
+    # Request guards (app/guards.py). Defaults keep local dev and the mock demo working.
+    # API_AUTH_TOKEN: when set, every /api/* route except GET /api/health requires
+    # "Authorization: Bearer <token>" or "X-API-Key: <token>". Empty disables the check.
+    api_auth_token: str = ""
+    # Per-client limit on the three LLM-triggering POST routes; 0 disables.
+    rate_limit_per_minute: int = 20
+    # Global cap on non-mock LLM calls per UTC day, counted from llm_execution_logs; 0 disables.
+    llm_daily_call_budget: int = 500
+    # Use the X-Forwarded-For header for the client address (only behind a trusted proxy).
+    trust_forwarded_for: bool = False
+
     model_config = SettingsConfigDict(
         env_file=(str(BACKEND_ROOT / ".env"), str(BACKEND_ROOT.parent / ".env")),
         env_file_encoding="utf-8",

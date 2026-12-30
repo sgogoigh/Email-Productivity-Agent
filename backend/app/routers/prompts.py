@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import IntegrityError as SQLAlchemyIntegrityError
 
 from app.config import Settings
 from app.dependencies import get_app_settings, get_store
@@ -33,7 +34,7 @@ def create_prompt(
             description=payload.description,
             template=payload.template,
         )
-    except sqlite3.IntegrityError:
+    except (sqlite3.IntegrityError, SQLAlchemyIntegrityError):  # SQLAlchemy wraps the driver error
         raise HTTPException(status_code=409, detail=f"Prompt key '{payload.key}' already exists")
 
 

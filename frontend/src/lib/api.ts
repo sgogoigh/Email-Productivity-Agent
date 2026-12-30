@@ -17,11 +17,17 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
   "http://localhost:8000";
 
+// Optional shared token matching the backend's API_AUTH_TOKEN. NEXT_PUBLIC_* values are
+// inlined into the JS bundle at build time, so this is NOT a secret from anyone who can load
+// the frontend; it only keeps the bare backend URL closed when the frontend itself is private.
+const API_AUTH_TOKEN = process.env.NEXT_PUBLIC_API_AUTH_TOKEN?.trim() || "";
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(API_AUTH_TOKEN ? { Authorization: `Bearer ${API_AUTH_TOKEN}` } : {}),
       ...(init?.headers ?? {}),
     },
     cache: "no-store",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Brain,
   Check,
@@ -62,13 +62,37 @@ export function PromptBrainPanel({
   const [newDescription, setNewDescription] = useState("");
   const [newTemplate, setNewTemplate] = useState("");
 
+  // Last templates received from the server, used to tell unsaved local edits apart (F8).
+  const lastServerTemplatesRef = useRef<Record<string, string>>({});
+  // Set by "Reset to defaults" so the next server list replaces every card, edited or not.
+  const resyncAllRef = useRef(false);
+
   useEffect(() => {
-    const next: Record<string, string> = {};
-    for (const p of prompts) {
-      next[p.key] = p.template;
-    }
-    setDraftTemplates(next);
+    const prevServer = lastServerTemplatesRef.current;
+    const resyncAll = resyncAllRef.current;
+    resyncAllRef.current = false;
+    setDraftTemplates((current) => {
+      const next: Record<string, string> = {};
+      for (const p of prompts) {
+        const local = current[p.key];
+        const isDirty =
+          !resyncAll &&
+          local !== undefined &&
+          prevServer[p.key] !== undefined &&
+          local !== prevServer[p.key];
+        next[p.key] = isDirty ? local : p.template;
+      }
+      return next;
+    });
+    lastServerTemplatesRef.current = Object.fromEntries(
+      prompts.map((p) => [p.key, p.template]),
+    );
   }, [prompts]);
+
+  const handleReset = () => {
+    resyncAllRef.current = true;
+    void onResetPrompts();
+  };
 
   const handleSave = async (key: string) => {
     const template = draftTemplates[key] ?? "";
@@ -128,7 +152,7 @@ export function PromptBrainPanel({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void onResetPrompts()}
+            onClick={handleReset}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             <RotateCcw className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />

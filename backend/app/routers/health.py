@@ -17,8 +17,9 @@ def health_check(
     store: EmailStore = Depends(get_store),
 ) -> HealthResponse:
     """Return service readiness, live DB ping latency, active LLM mode, and entity counts."""
-    counts = store.get_counts()
     try:
+        # Counts run inside the try (N1): a DB failure must report "degraded", not raise a 500.
+        counts = store.get_counts()
         db_ping = ping_database(store.engine)
         db_status = db_ping["status"]
         db_dialect = db_ping["dialect"]
@@ -29,6 +30,13 @@ def health_check(
         db_dialect = store.engine.dialect.name
         db_latency_ms = -1.0
         status = "degraded"
+        counts = {
+            "email_count": 0,
+            "prompt_count": 0,
+            "draft_count": 0,
+            "conversation_count": 0,
+            "log_count": 0,
+        }
 
     return HealthResponse(
         status=status,

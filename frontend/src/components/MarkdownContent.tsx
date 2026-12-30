@@ -19,6 +19,10 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        // Security (F3a): LLM output may echo untrusted email text; an <img> would be
+        // fetched on render with no click (data-exfiltration channel), so images never render.
+        disallowedElements={["img"]}
+        unwrapDisallowed
         components={{
           h1: ({ children }) => (
             <h1 className="mb-2 mt-3 text-sm font-bold tracking-tight text-slate-900 first:mt-0 dark:text-white">

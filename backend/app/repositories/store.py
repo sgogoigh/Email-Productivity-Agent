@@ -333,11 +333,16 @@ class EmailStore:
         self, emails: List[EmailInput], clear_existing: bool = False
     ) -> List[EmailOut]:
         """Insert or reset raw emails in database prior to LLM processing."""
+        # Resolve ids up front so a reset keeps rows that are being re-ingested (F7): deleting
+        # them would fire the drafts FK (ON DELETE SET NULL) and orphan every saved draft.
+        resolved_ids = [item.id or f"email-{uuid.uuid4().hex[:8]}" for item in emails]
         with self.engine.begin() as conn:
             if clear_existing:
-                conn.execute(delete(emails_table))
-            for item in emails:
-                email_id = item.id or f"email-{uuid.uuid4().hex[:8]}"
+                stmt = delete(emails_table)
+                if resolved_ids:
+                    stmt = stmt.where(emails_table.c.id.not_in(resolved_ids))
+                conn.execute(stmt)
+            for item, email_id in zip(emails, resolved_ids):
                 thread_id = item.thread_id or f"thread-{email_id}"
                 values = {
                     "thread_id": thread_id,

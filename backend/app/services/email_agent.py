@@ -20,6 +20,20 @@ from app.services.llm_client import LLMGateway, LLMServiceError
 
 logger = logging.getLogger("email_agent")
 
+CUSTOM_RULES_HEADER = "ADDITIONAL USER RULES (apply where relevant):"
+
+
+def with_custom_rules(template: str, prompts: Dict[str, Any]) -> str:
+    """Append user-created (non-default) prompts to a core template (F5).
+
+    With no custom prompts the template is returned unchanged, so hashes stay stable.
+    """
+    custom = [p for p in prompts.values() if not p.is_default]
+    if not custom:
+        return template
+    rules = "\n\n".join(f"[{p.key}] {p.name}:\n{p.template}" for p in custom)
+    return f"{template}\n\n{CUSTOM_RULES_HEADER}\n{rules}"
+
 
 class EmailAgentService:
     """High-level coordinator uniting Prompt Brain storage, DB telemetry, and LLM calls."""
@@ -107,6 +121,8 @@ class EmailAgentService:
             if act_prompt
             else 'Extract tasks in JSON: {"task": "...", "deadline": "..."}.'
         )
+        cat_template = with_custom_rules(cat_template, prompts)
+        act_template = with_custom_rules(act_template, prompts)
         cat_hash = compute_prompt_hash(cat_template)
         act_hash = compute_prompt_hash(act_template)
 
@@ -124,6 +140,10 @@ class EmailAgentService:
         for email in targets:
             cat_started = utc_now_iso()
             cat_t0 = time.perf_counter()
+            # F12: remember which stage failed so the log names it and a good category is kept.
+            stage = "categorize"
+            stage_started, stage_t0 = cat_started, cat_t0
+            category, urgency, reason = email.category, email.urgency, email.category_reason
             try:
                 category, urgency, reason, cat_usage = await self.llm.categorize_email(
                     email, cat_template
@@ -143,6 +163,8 @@ class EmailAgentService:
 
                 act_started = utc_now_iso()
                 act_t0 = time.perf_counter()
+                stage = "extract_actions"
+                stage_started, stage_t0 = act_started, act_t0
                 actions, act_usage = await self.llm.extract_action_items(
                     email, act_template
                 )
@@ -172,23 +194,26 @@ class EmailAgentService:
                     processed_count += 1
             except (LLMServiceError, httpx.HTTPError, ValueError) as exc:
                 error_count += 1
+                is_extract = stage == "extract_actions"
                 self._log_telemetry(
-                    operation="categorize",
+                    operation=stage,
                     conversation_id=None,
                     email_id=email.id,
-                    prompt_key="categorization",
-                    prompt_hash=cat_hash,
-                    started_at=cat_started,
-                    elapsed_ms=(time.perf_counter() - cat_t0) * 1000.0,
+                    prompt_key="action_item" if is_extract else "categorization",
+                    prompt_hash=act_hash if is_extract else cat_hash,
+                    started_at=stage_started,
+                    elapsed_ms=(time.perf_counter() - stage_t0) * 1000.0,
                     usage=None,
                     status="error",
                     error_message=str(exc),
                 )
+                # category/urgency/reason hold the new values when categorisation succeeded,
+                # else the previous ones; action items stay as they were.
                 saved = self.store.save_email_processing(
                     email_id=email.id,
-                    category=email.category,
-                    urgency=email.urgency,
-                    category_reason=email.category_reason,
+                    category=category,
+                    urgency=urgency,
+                    category_reason=reason,
                     action_items=email.action_items,
                     processing_error=f"LLM processing error: {exc}",
                 )
@@ -343,6 +368,7 @@ class EmailAgentService:
             if "auto_reply" in prompts
             else "Draft a polite, concise reply."
         )
+        auto_prompt = with_custom_rules(auto_prompt, prompts)
         auto_hash = compute_prompt_hash(auto_prompt)
 
         target_email: Optional[EmailOut] = None
