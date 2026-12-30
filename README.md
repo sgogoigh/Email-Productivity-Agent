@@ -35,6 +35,8 @@ Email-Productivity-Agent/
 
 ---
 
+Frontend look and layout ("Aurora Night"): see [docs/DESIGN_REVAMP_PLAN.md](docs/DESIGN_REVAMP_PLAN.md).
+
 ## Setup Instructions
 
 ### Prerequisites

@@ -1,5 +1,7 @@
 # Frontend Architecture & Design (`frontend/`)
 
+> The visual design described below was replaced by "Aurora Night"; see [docs/DESIGN_REVAMP_PLAN.md](../../docs/DESIGN_REVAMP_PLAN.md) and its implementation notes.
+
 ## 1. Purpose
 
 The `frontend/` service is a standalone **Next.js (App Router + TypeScript + Tailwind CSS)** web application providing an intuitive workspace for:

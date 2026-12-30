@@ -11,11 +11,9 @@ interface MarkdownContentProps {
 export function MarkdownContent({ content, compact = false }: MarkdownContentProps) {
   return (
     <div
-      className={
-        compact
-          ? "markdown-content text-xs leading-relaxed text-slate-700 dark:text-slate-300"
-          : "markdown-content text-xs leading-relaxed text-slate-800 dark:text-slate-200"
-      }
+      className={`markdown-content break-words leading-[1.65] ${
+        compact ? "text-[13px] text-ink-2" : "text-sm text-ink"
+      }`}
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
@@ -25,56 +23,56 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
         unwrapDisallowed
         components={{
           h1: ({ children }) => (
-            <h1 className="mb-2 mt-3 text-sm font-bold tracking-tight text-slate-900 first:mt-0 dark:text-white">
+            <h1 className="mb-2 mt-3 text-base first:mt-0">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mb-1.5 mt-2.5 text-[13px] font-bold tracking-tight text-slate-900 first:mt-0 dark:text-slate-100">
+            <h2 className="mb-1.5 mt-2.5 text-[15px] first:mt-0">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mb-1 mt-2 text-xs font-bold text-slate-900 first:mt-0 dark:text-slate-100">
+            <h3 className="mb-1 mt-2 text-sm first:mt-0">
               {children}
             </h3>
           ),
           p: ({ children }) => (
-            <p className="mb-2 leading-relaxed last:mb-0">{children}</p>
+            <p className="mb-2 last:mb-0">{children}</p>
           ),
           ul: ({ children }) => (
-            <ul className="mb-2 list-disc space-y-1 pl-4 last:mb-0">{children}</ul>
+            <ul className="mb-2 list-disc space-y-1 pl-[18px] text-ink-2 last:mb-0">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="mb-2 list-decimal space-y-1 pl-4 last:mb-0">{children}</ol>
+            <ol className="mb-2 list-decimal space-y-1 pl-[18px] text-ink-2 last:mb-0">{children}</ol>
           ),
-          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+          li: ({ children }) => <li className="">{children}</li>,
           strong: ({ children }) => (
-            <strong className="font-semibold text-slate-950 dark:text-white">
+            <strong className="font-medium text-ink">
               {children}
             </strong>
           ),
           em: ({ children }) => (
-            <em className="italic text-slate-700 dark:text-slate-300">{children}</em>
+            <em className="italic">{children}</em>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="my-2 border-l-2 border-indigo-300 bg-indigo-50/40 py-1 pl-3 italic text-slate-700 dark:border-indigo-500/70 dark:bg-indigo-950/35 dark:text-slate-300">
+            <blockquote className="my-2 border-l-2 border-teal/50 bg-teal/[0.06] py-1 pl-3 text-ink-2">
               {children}
             </blockquote>
           ),
-          hr: () => <hr className="my-2.5 border-slate-200 dark:border-slate-700" />,
+          hr: () => <hr className="my-2.5 border-line" />,
           a: ({ href, children }) => (
             <a
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-800 dark:text-indigo-400 dark:decoration-indigo-500/50 dark:hover:text-indigo-300"
+              className="text-teal underline underline-offset-2 hover:no-underline"
             >
               {children}
             </a>
           ),
           pre: ({ children }) => (
-            <pre className="sleek-scroll my-2 overflow-x-auto rounded-xl border border-slate-800/80 bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-slate-100 last:mb-0">
+            <pre className="sleek-scroll my-2 overflow-x-auto rounded-xl border border-line bg-field p-3 font-mono text-xs last:mb-0">
               {children}
             </pre>
           ),
@@ -82,33 +80,33 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
             const rawText = String(children ?? "");
             const isBlock = Boolean(className) || rawText.includes("\n");
             if (isBlock) {
-              return <code className="font-mono text-[11px] text-slate-100">{children}</code>;
+              return <code className="font-mono text-xs">{children}</code>;
             }
             return (
-              <code className="rounded bg-indigo-50/90 px-1.5 py-0.5 font-mono text-[11px] text-indigo-800 ring-1 ring-indigo-100 dark:bg-indigo-950/80 dark:text-indigo-300 dark:ring-indigo-800/60">
+              <code className="rounded border border-line bg-glass-2 px-1.5 py-0.5 font-mono text-xs text-teal">
                 {children}
               </code>
             );
           },
           table: ({ children }) => (
-            <div className="sleek-scroll my-2 overflow-x-auto rounded-lg border border-slate-200 last:mb-0 dark:border-slate-700">
-              <table className="w-full border-collapse text-left text-[11px]">
+            <div className="sleek-scroll my-2 overflow-x-auto rounded-lg border border-line last:mb-0">
+              <table className="w-full border-collapse text-left text-xs">
                 {children}
               </table>
             </div>
           ),
           thead: ({ children }) => (
-            <thead className="bg-slate-100/80 text-slate-700 dark:bg-slate-800/90 dark:text-slate-200">
+            <thead className="bg-glass-2">
               {children}
             </thead>
           ),
           th: ({ children }) => (
-            <th className="border-b border-slate-200 px-2.5 py-1.5 font-semibold dark:border-slate-700">
+            <th className="border-b border-line-2 px-2.5 py-1.5 font-medium">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td className="border-b border-slate-100 px-2.5 py-1.5 text-slate-700 dark:border-slate-800 dark:text-slate-300">
+            <td className="border-b border-line px-2.5 py-1.5 text-ink-2">
               {children}
             </td>
           ),

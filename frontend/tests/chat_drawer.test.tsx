@@ -1,0 +1,199 @@
+import "@testing-library/jest-dom/vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import HomePage from "@/app/page";
+import { api } from "@/lib/api";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    getHealth: vi.fn(),
+    loadMockInbox: vi.fn(),
+    uploadEmails: vi.fn(),
+    listEmails: vi.fn(),
+    getEmailDetail: vi.fn(),
+    processInbox: vi.fn(),
+    listPrompts: vi.fn(),
+    createPrompt: vi.fn(),
+    updatePrompt: vi.fn(),
+    deletePrompt: vi.fn(),
+    resetPrompts: vi.fn(),
+    sendChat: vi.fn(),
+    getChatHistory: vi.fn(),
+    clearChatHistory: vi.fn(),
+    listDrafts: vi.fn(),
+    generateDraft: vi.fn(),
+    createDraft: vi.fn(),
+    updateDraft: vi.fn(),
+    deleteDraft: vi.fn(),
+    getDbStatus: vi.fn(),
+    getObservabilityMetrics: vi.fn(),
+    listExecutionLogs: vi.fn(),
+    listConversations: vi.fn(),
+    submitMessageFeedback: vi.fn(),
+  },
+}));
+
+const sampleEmail = {
+  id: "email-001",
+  thread_id: "thread-1",
+  sender: "Maya Lin",
+  sender_email: "maya.lin@acme-corp.io",
+  recipient: "alex@acme-corp.io",
+  subject: "Meeting Request: Q4 Roadmap",
+  body: "Could we meet Thursday at 2 PM?",
+  timestamp: "2026-11-15T09:15:00Z",
+  is_read: false,
+  category: "To-Do",
+  urgency: "medium",
+  category_reason: "Direct scheduling request",
+  action_items: [{ task: "Confirm Thursday slot", deadline: "Tomorrow" }],
+  processing_error: null,
+  processed_at: "2026-11-15T09:20:00Z",
+};
+
+const samplePrompt = {
+  key: "categorization",
+  name: "Categorization Prompt",
+  description: "Classifies incoming emails.",
+  template: "Categorize emails into: Important, Newsletter, Spam, To-Do.",
+  is_default: true,
+  updated_at: "2026-11-15T09:00:00Z",
+};
+
+const sampleDraft = {
+  id: "draft-1",
+  email_id: "email-001",
+  subject: "Re: Meeting Request: Q4 Roadmap",
+  body: "Hi Maya, could you please share an agenda?",
+  suggested_followups: ["Check calendar"],
+  metadata: { category: "To-Do" },
+  status: "draft" as const,
+  created_at: "2026-11-15T09:25:00Z",
+  updated_at: "2026-11-15T09:25:00Z",
+};
+
+describe("Reading pane ask bar and chat drawer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getHealth).mockResolvedValue({
+      status: "ok",
+      service: "Email Productivity Agent API",
+      version: "1.1.0",
+      llm_mode: "mock",
+      db_status: "connected",
+      db_dialect: "sqlite",
+      db_latency_ms: 0.4,
+      email_count: 1,
+      prompt_count: 1,
+      draft_count: 1,
+      conversation_count: 1,
+      log_count: 2,
+    });
+    vi.mocked(api.listEmails).mockResolvedValue([sampleEmail]);
+    vi.mocked(api.getEmailDetail).mockResolvedValue({
+      ...sampleEmail,
+      thread_emails: [sampleEmail],
+      drafts: [sampleDraft],
+    });
+    vi.mocked(api.listPrompts).mockResolvedValue([samplePrompt]);
+    vi.mocked(api.listDrafts).mockResolvedValue([sampleDraft]);
+    vi.mocked(api.getChatHistory).mockResolvedValue([]);
+    vi.mocked(api.getDbStatus).mockResolvedValue({
+      status: "connected",
+      dialect: "sqlite",
+      wal_mode: "wal",
+      db_latency_ms: 0.4,
+      pool: { pool_class: "QueuePool" },
+      table_counts: {
+        emails: 1,
+        prompts: 1,
+        drafts: 1,
+        conversations: 1,
+        chat_messages: 2,
+        llm_execution_logs: 2,
+      },
+    });
+    vi.mocked(api.getObservabilityMetrics).mockResolvedValue({
+      total_calls: 2,
+      success_count: 2,
+      error_count: 0,
+      success_rate_pct: 100,
+      avg_latency_ms: 12.5,
+      p95_latency_ms: 18.0,
+      total_tokens: 140,
+      parse_valid_rate_pct: 100,
+      total_conversations: 1,
+      rated_messages: 1,
+      positive_ratings: 1,
+      negative_ratings: 0,
+      approval_rate_pct: 100,
+      by_operation: [
+        {
+          operation: "chat",
+          count: 1,
+          success_count: 1,
+          error_count: 0,
+          avg_latency_ms: 12.5,
+          p95_latency_ms: 12.5,
+          total_tokens: 90,
+        },
+      ],
+    });
+    vi.mocked(api.listConversations).mockResolvedValue([
+      {
+        id: "conv-abc123",
+        scope: "email",
+        email_id: "email-001",
+        title: "Meeting Request: Q4 Roadmap",
+        message_count: 2,
+        avg_latency_ms: 12.5,
+        positive_ratings: 1,
+        negative_ratings: 0,
+        created_at: "2026-11-15T09:30:00Z",
+        updated_at: "2026-11-15T09:30:01Z",
+      },
+    ]);
+    vi.mocked(api.listExecutionLogs).mockResolvedValue([]);
+  });
+
+  const drawer = () => screen.getByRole("complementary", { name: "Agent chat" });
+
+  it("sends the ask bar text about the selected email with the drawer's tone, and opens it", async () => {
+    vi.mocked(api.sendChat).mockRejectedValueOnce(new Error("LLM down"));
+    render(<HomePage />);
+    await screen.findByText("Confirm Thursday slot");
+    expect(drawer()).toHaveClass("invisible");
+
+    fireEvent.change(screen.getByLabelText("Reply tone"), { target: { value: "concise" } });
+    const input = screen.getByLabelText("Ask the agent about this email");
+    fireEvent.change(input, { target: { value: "  When is this due?  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+
+    await waitFor(() => expect(api.sendChat).toHaveBeenCalledOnce());
+    expect(api.sendChat).toHaveBeenCalledWith({
+      query: "When is this due?",
+      scope: "email",
+      email_id: "email-001",
+      conversation_id: null,
+      tone: "concise",
+    });
+    expect(drawer()).not.toHaveClass("invisible");
+    expect(await screen.findByRole("alert")).toHaveTextContent("LLM down");
+  });
+
+  it("only opens the drawer for a blank ask, and closes it with Escape", async () => {
+    render(<HomePage />);
+    await screen.findByText("Confirm Thursday slot");
+
+    fireEvent.change(screen.getByLabelText("Ask the agent about this email"), { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    expect(api.sendChat).not.toHaveBeenCalled();
+    expect(drawer()).not.toHaveClass("invisible");
+    expect(screen.getByRole("button", { name: "Close chat" })).toHaveFocus();
+
+    fireEvent.keyDown(drawer(), { key: "Escape" });
+    expect(drawer()).toHaveClass("invisible");
+    fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+    expect(drawer()).not.toHaveClass("invisible");
+  });
+});

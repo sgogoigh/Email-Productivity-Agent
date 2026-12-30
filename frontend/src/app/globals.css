@@ -2,60 +2,204 @@
 @tailwind components;
 @tailwind utilities;
 
+/* "Aurora" tokens. Light (dawn) is the default; html.dark is the primary "night" theme.
+   Accent tokens are RGB channels so Tailwind alpha modifiers work. */
 :root {
   color-scheme: light;
+  --bg: #eef2fa;
+  --bg-image: url("/backgrounds/aurora-dawn.svg");
+  --scrim: rgba(238, 242, 250, 0.25);
+  --panel: rgba(255, 255, 255, 0.66);
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-2: rgba(255, 255, 255, 0.8);
+  --line: rgba(17, 21, 39, 0.1);
+  --line-2: rgba(17, 21, 39, 0.2);
+  --field: rgba(255, 255, 255, 0.72);
+  --text: 17 21 39; /* #111527 */
+  --text-2: 58 66 89; /* #3A4259 */
+  --text-3: 78 87 114; /* #4E5772 */
+  --teal: 15 100 92;
+  --violet: 100 40 200;
+  --coral: 166 16 56;
+  --amber: 133 58 12;
+  --sky: 3 90 138;
+  --lime: 54 83 14;
 }
 
 html.dark {
   color-scheme: dark;
+  --bg: #060912;
+  --bg-image: url("/backgrounds/aurora-night.svg");
+  --scrim: rgba(6, 9, 18, 0.38);
+  --panel: rgba(6, 9, 18, 0.62);
+  --glass: rgba(255, 255, 255, 0.045);
+  --glass-2: rgba(255, 255, 255, 0.07);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --field: rgba(6, 9, 18, 0.5);
+  --text: 237 240 247; /* #EDF0F7 */
+  --text-2: 167 174 194; /* #A7AEC2 */
+  --text-3: 135 144 170; /* #8790AA */
+  --teal: 45 212 191; /* #2DD4BF */
+  --violet: 167 139 250; /* #A78BFA */
+  --coral: 251 113 133; /* #FB7185 */
+  --amber: 251 191 36; /* #FBBF24 */
+  --sky: 125 211 252; /* #7DD3FC */
+  --lime: 190 242 100; /* #BEF264 */
 }
 
 body {
-  background:
-    radial-gradient(1100px 460px at 15% -10%, rgba(99, 102, 241, 0.08), transparent 65%),
-    radial-gradient(900px 420px at 90% -5%, rgba(16, 185, 129, 0.06), transparent 60%),
-    #f6f8fc;
-  color: #0f172a;
-  font-family: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-  transition: background-color 180ms ease, color 180ms ease;
+  background-color: var(--bg);
+  color: rgb(var(--text));
+  font-family: var(--font-geist), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.65;
 }
 
-html.dark body {
-  background:
-    radial-gradient(1100px 460px at 15% -10%, rgba(99, 102, 241, 0.16), transparent 65%),
-    radial-gradient(900px 420px at 90% -5%, rgba(16, 185, 129, 0.1), transparent 60%),
-    #090d16;
-  color: #f1f5f9;
+/* One fixed background layer; blur lives on panels only. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(var(--scrim), var(--scrim)), var(--bg-image) center / cover no-repeat;
 }
 
-/* Subtle custom scrollbars for split panes */
-.sleek-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+h1, h2, h3, h4, h5, h6, b, strong, th {
+  font-weight: 500;
 }
 
-.sleek-scroll::-webkit-scrollbar-track {
-  background: transparent;
+:focus-visible {
+  outline: 2px solid rgb(var(--teal));
+  outline-offset: 2px;
 }
 
-.sleek-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(148, 163, 184, 0.45);
-  border-radius: 9999px;
+::placeholder {
+  color: rgb(var(--text-3));
 }
 
-.sleek-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(100, 116, 139, 0.7);
+option {
+  background: var(--bg);
+  color: rgb(var(--text));
 }
 
-html.dark .sleek-scroll::-webkit-scrollbar-thumb {
-  background-color: rgba(100, 116, 139, 0.45);
+@layer components {
+  .glass {
+    background: linear-gradient(var(--glass), var(--glass)), var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    backdrop-filter: blur(22px) saturate(140%);
+  }
+  .kicker {
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgb(var(--text-3));
+  }
+  /* The only text below 12px: 10px mono category pills. */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 10px;
+    line-height: 1.5;
+    padding: 1px 7px;
+    border: 1px solid;
+    border-radius: 999px;
+    letter-spacing: 0.02em;
+    text-transform: lowercase;
+    white-space: nowrap;
+  }
+  .pill-coral { color: rgb(var(--coral)); border-color: rgb(var(--coral) / 0.35); background: rgb(var(--coral) / 0.08); }
+  .pill-amber { color: rgb(var(--amber)); border-color: rgb(var(--amber) / 0.35); background: rgb(var(--amber) / 0.08); }
+  .pill-violet { color: rgb(var(--violet)); border-color: rgb(var(--violet) / 0.35); background: rgb(var(--violet) / 0.08); }
+  .pill-sky { color: rgb(var(--sky)); border-color: rgb(var(--sky) / 0.35); background: rgb(var(--sky) / 0.08); }
+  .pill-teal { color: rgb(var(--teal)); border-color: rgb(var(--teal) / 0.35); background: rgb(var(--teal) / 0.08); }
+  .pill-lime { color: rgb(var(--lime)); border-color: rgb(var(--lime) / 0.35); background: rgb(var(--lime) / 0.08); }
+  .pill-neutral { color: rgb(var(--text-2)); border-color: var(--line-2); background: var(--glass); }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: rgb(var(--text-2));
+    white-space: nowrap;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 12px;
+    border: 1px solid var(--line-2);
+    background: var(--glass);
+    color: rgb(var(--text));
+    font-size: 13.5px;
+    white-space: nowrap;
+    transition: background-color 150ms ease, border-color 150ms ease;
+  }
+  .btn:hover:not(:disabled) { background: var(--glass-2); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { height: 30px; padding: 0 10px; border-radius: 9px; font-size: 12px; gap: 6px; }
+  .btn-primary {
+    border-color: transparent;
+    background: linear-gradient(120deg, #5eead4, #a78bfa);
+    color: #04131a;
+    font-weight: 500;
+    box-shadow: 0 10px 30px -12px rgba(94, 234, 212, 0.7);
+  }
+  .btn-primary:hover:not(:disabled) { background: linear-gradient(120deg, #7df0de, #b7a0fc); }
+  .btn-danger { color: rgb(var(--coral)); border-color: rgb(var(--coral) / 0.35); }
+  .input {
+    width: 100%;
+    border-radius: 12px;
+    border: 1px solid var(--line-2);
+    background: var(--field);
+    color: rgb(var(--text));
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .input:focus { border-color: rgb(var(--teal)); }
+  .rows-in > * { animation: row-in 320ms ease both; }
+  .busy-pulse { animation: busy-pulse 1.4s ease-in-out infinite; }
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgb(var(--teal));
+    box-shadow: 0 0 8px rgb(var(--teal));
+  }
 }
 
-html.dark .sleek-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(148, 163, 184, 0.65);
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
+
+@keyframes busy-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(94, 234, 212, 0.55); }
+  50% { box-shadow: 0 0 0 8px rgba(94, 234, 212, 0); }
+}
+
+.sleek-scroll { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
