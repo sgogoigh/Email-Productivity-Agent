@@ -21,7 +21,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ variant
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: BRAND.page }}>
-        <svg width={art} height={art} viewBox="0 0 32 32">
+        <svg width={art} height={art} viewBox="0 0 32 32" aria-hidden="true">
           <g fill="none" stroke={BRAND.cell} strokeWidth={1.5}>
             <rect x="3.75" y="9.75" width="6.5" height="5.5" rx="1" />
             <rect x="21.75" y="9.75" width="6.5" height="5.5" rx="1" />
