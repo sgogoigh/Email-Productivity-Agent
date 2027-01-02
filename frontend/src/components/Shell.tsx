@@ -5,7 +5,7 @@ import { Activity, Inbox, Menu, Moon, PenLine, SlidersHorizontal, Sun, X } from 
 import type { RackEntry } from "@/lib/categories";
 import { dbLabel, formatMs } from "@/lib/format";
 import type { HealthStatus } from "@/types";
-import { Mark } from "./ui";
+import { Kbd, Mark } from "./ui";
 
 export type ActiveTab = "inbox" | "prompts" | "drafts" | "observability";
 
@@ -28,6 +28,8 @@ export interface SidebarProps {
   onSelect: (tab: ActiveTab) => void;
   onCategory: (category: string) => void;
   onToggleTheme: () => void;
+  /** Opens the keyboard shortcut sheet. */
+  onShowShortcuts?: () => void;
 }
 
 function Wordmark() {
@@ -50,6 +52,7 @@ function SidebarBody({
   onSelect,
   onCategory,
   onToggleTheme,
+  onShowShortcuts,
 }: SidebarProps) {
   const themeLabel = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
   const dbUp = health?.db_status === "connected";
@@ -112,6 +115,14 @@ function SidebarBody({
               <span className={`font-mono ${dbUp ? "" : "text-negative"}`}>{dbUp ? formatMs(health.db_latency_ms) : health.db_status}</span>
             </p>
           </>
+        )}
+        {onShowShortcuts && (
+          <p className="flex items-center justify-between gap-2">
+            <span>Shortcuts</span>
+            <button type="button" aria-label="Show keyboard shortcuts" onClick={onShowShortcuts} className="btn btn-quiet btn-icon">
+              <Kbd>?</Kbd>
+            </button>
+          </p>
         )}
         <p className="flex items-center justify-between gap-2">
           <span>Theme</span>

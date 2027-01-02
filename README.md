@@ -35,7 +35,7 @@ Email-Productivity-Agent/
 
 ---
 
-Frontend look and layout ("Aurora Night"): see [docs/DESIGN_REVAMP_PLAN.md](docs/DESIGN_REVAMP_PLAN.md).
+Frontend look and layout ("Obsidian Instrument": IBM Plex, one amber accent, dark and light): see [docs/ANTI_SLOP_REDESIGN_PLAN.md](docs/ANTI_SLOP_REDESIGN_PLAN.md) and the renders in `docs/mockups/anti-slop/implemented/`.
 
 ## Setup Instructions
 

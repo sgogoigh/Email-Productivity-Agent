@@ -1,6 +1,6 @@
 # Frontend Architecture & Design (`frontend/`)
 
-> The visual design described below was replaced by "Aurora Night"; see [docs/DESIGN_REVAMP_PLAN.md](../../docs/DESIGN_REVAMP_PLAN.md) and its implementation notes.
+> The visual design described below was replaced by the "Obsidian Instrument" redesign; see [docs/ANTI_SLOP_REDESIGN_PLAN.md](../../docs/ANTI_SLOP_REDESIGN_PLAN.md) for tokens, screens and states, and `docs/mockups/anti-slop/implemented/` for renders. Sections below still describe the data flow and API usage accurately; the layout now uses one sidebar (Inbox, Drafts, Prompt brain, Observability) and one agent drawer.
 
 ## 1. Purpose
 

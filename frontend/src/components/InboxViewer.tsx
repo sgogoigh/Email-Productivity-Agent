@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type RefObject } from "react";
 import { MessageSquare, Search, Upload, X } from "lucide-react";
-import { matchesCategory, needsReply } from "@/lib/categories";
+import { needsReply, visibleEmails } from "@/lib/categories";
 import { formatClock, formatCount, formatMs, formatStamp, formatWhen, plural } from "@/lib/format";
 import type { EmailDetail, EmailItem, LLMExecutionLog, ProcessInboxResponse } from "@/types";
 import { categoryTone } from "./CategoryBadge";
@@ -271,14 +271,10 @@ export function InboxViewer({
   const [ask, setAsk] = useState("");
   const [showImport, setShowImport] = useState(false);
 
-  const filteredEmails = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return emails.filter((email) => {
-      if (!matchesCategory(email, categoryFilter)) return false;
-      if (!q) return true;
-      return `${email.sender} ${email.sender_email} ${email.subject} ${email.body}`.toLowerCase().includes(q);
-    });
-  }, [emails, categoryFilter, searchQuery]);
+  const filteredEmails = useMemo(
+    () => visibleEmails(emails, categoryFilter, searchQuery),
+    [emails, categoryFilter, searchQuery],
+  );
 
   const sortedCount = emails.filter((e) => e.processed_at).length;
 
@@ -310,7 +306,7 @@ export function InboxViewer({
         <div className="flex max-w-[400px] flex-col gap-2">
           <h1 className="text-title">Inbox</h1>
           <p className="text-read text-ink-2">
-            Sort the inbox with your own prompts, then draft replies you approve. Nothing is sent.
+            Sort the inbox with your own prompts, then draft replies you review. Nothing is sent.
           </p>
         </div>
         <div className="flex gap-2">
@@ -332,9 +328,9 @@ export function InboxViewer({
   }
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[384px_minmax(0,1fr)]">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,2fr)_minmax(0,3fr)] lg:grid-cols-[384px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
       {/* List pane */}
-      <section aria-label="Email list" className="flex min-h-0 flex-col border-line bg-surface-page max-lg:max-h-[55vh] max-lg:border-b lg:border-r">
+      <section aria-label="Email list" className="flex min-h-0 flex-col border-line bg-surface-page max-lg:border-b lg:border-r">
         <div className="flex flex-col gap-3 px-4 pb-3 pt-5">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-title">Inbox</h1>
@@ -447,7 +443,7 @@ export function InboxViewer({
       </section>
 
       {/* Reading pane */}
-      <section aria-label="Reading pane" className="flex min-h-0 flex-col bg-surface-card">
+      <section id="reading-pane" tabIndex={-1} aria-label="Reading pane" className="flex min-h-0 flex-col bg-surface-card focus-visible:outline-offset-[-2px]">
         {!selectedDetail ? (
           <p className="m-auto p-8 text-small text-ink-3">Pick an email, or press J.</p>
         ) : (

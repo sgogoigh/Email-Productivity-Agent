@@ -42,3 +42,13 @@ export function needsReply(email: EmailItem): boolean {
   const c = (email.category ?? "").toLowerCase();
   return c === "to-do" || c === "important" || email.urgency === "high";
 }
+
+/** The inbox list as shown: category filter first, then a plain-text search. */
+export function visibleEmails(emails: EmailItem[], category: string, query: string): EmailItem[] {
+  const q = query.trim().toLowerCase();
+  return emails.filter((email) => {
+    if (!matchesCategory(email, category)) return false;
+    if (!q) return true;
+    return `${email.sender} ${email.sender_email} ${email.subject} ${email.body}`.toLowerCase().includes(q);
+  });
+}

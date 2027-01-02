@@ -8,7 +8,8 @@ import { InboxViewer } from "@/components/InboxViewer";
 import { ObservabilityPanel } from "@/components/ObservabilityPanel";
 import { PromptBrainPanel } from "@/components/PromptBrainPanel";
 import { Sidebar, type ActiveTab } from "@/components/Shell";
-import { rackEntries } from "@/lib/categories";
+import { rackEntries, visibleEmails } from "@/lib/categories";
+import { SHORTCUTS, shortcutFor } from "@/lib/shortcuts";
 import { formatMs, plural } from "@/lib/format";
 import { api } from "@/lib/api";
 import type {
@@ -56,13 +57,19 @@ export default function HomePage() {
 
   const [chatOpen, setChatOpen] = useState(false);
   const [tone, setTone] = useState("polite and professional");
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const closeChatRef = useRef<HTMLButtonElement | null>(null);
+  const closeShortcutsRef = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   // Move focus into the drawer when it opens, so Escape and Tab start there.
   useEffect(() => {
     if (chatOpen) closeChatRef.current?.focus();
   }, [chatOpen]);
+
+  useEffect(() => {
+    if (shortcutsOpen) closeShortcutsRef.current?.focus();
+  }, [shortcutsOpen]);
 
   useEffect(() => {
     setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
@@ -421,6 +428,60 @@ export default function HomePage() {
     setActiveTab("inbox");
   };
 
+  // Latest handler in a ref so one window listener sees current state.
+  const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || initialLoading) return;
+    const action = shortcutFor(e);
+    if (!action) return;
+    if (action === "escape") {
+      if (shortcutsOpen) setShortcutsOpen(false);
+      else if (chatOpen) setChatOpen(false);
+      return;
+    }
+    if (shortcutsOpen) return;
+    if (action === "help") {
+      e.preventDefault();
+      setShortcutsOpen(true);
+      return;
+    }
+    if (activeTab === "drafts") {
+      if (action === "save") {
+        e.preventDefault();
+        document.getElementById("save-draft")?.click();
+      }
+      return;
+    }
+    if (activeTab !== "inbox" || busy) return;
+    const list = visibleEmails(emails, categoryFilter, searchQuery);
+    if (action === "next" || action === "prev") {
+      if (!list.length) return;
+      e.preventDefault();
+      const idx = list.findIndex((m) => m.id === selectedEmailId);
+      const nextIdx = idx < 0 ? 0 : Math.min(list.length - 1, Math.max(0, idx + (action === "next" ? 1 : -1)));
+      setSelectedEmailId(list[nextIdx].id);
+      document.getElementById(`email-row-${list[nextIdx].id}`)?.scrollIntoView?.({ block: "nearest" });
+    } else if (action === "open" && selectedEmailId) {
+      e.preventDefault();
+      document.getElementById("reading-pane")?.focus();
+    } else if (action === "draft" && selectedEmailId) {
+      e.preventDefault();
+      void handleGenerateReplyDraft(selectedEmailId);
+    } else if (action === "resort" && emails.length) {
+      e.preventDefault();
+      void handleProcessInbox();
+    } else if (action === "search") {
+      e.preventDefault();
+      searchRef.current?.focus();
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const chat = (
     <EmailAgentChat
       selectedEmail={selectedEmail}
@@ -462,6 +523,7 @@ export default function HomePage() {
         onSelect={selectTab}
         onCategory={selectCategory}
         onToggleTheme={toggleTheme}
+        onShowShortcuts={() => setShortcutsOpen(true)}
       />
 
       <main id="main" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -574,6 +636,36 @@ export default function HomePage() {
           </aside>
         )}
         </div>
+
+        {shortcutsOpen && (
+          <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
+            <button type="button" aria-label="Close shortcuts" tabIndex={-1} onClick={() => setShortcutsOpen(false)} className="absolute inset-0 bg-scrim" />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="shortcuts-title"
+              className="relative flex w-full max-w-[400px] flex-col gap-4 rounded-lg border border-line-2 bg-surface-raised p-5 shadow-overlay"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <h2 id="shortcuts-title" className="text-title">
+                  Keyboard shortcuts
+                </h2>
+                <button ref={closeShortcutsRef} type="button" aria-label="Close shortcuts" onClick={() => setShortcutsOpen(false)} className="btn btn-quiet btn-icon">
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </button>
+              </div>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-small">
+                {SHORTCUTS.map((s) => (
+                  <div key={s.keys} className="contents">
+                    <dt className="font-mono text-meta text-ink">{s.keys}</dt>
+                    <dd className="m-0 text-ink-2">{s.label}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="text-meta text-ink-3">Shortcuts pause while you type in a field.</p>
+            </div>
+          </div>
+        )}
 
         {statusBanner && (
           <div
