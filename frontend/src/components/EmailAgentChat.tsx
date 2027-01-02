@@ -1,9 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
-import { Check, Copy, FilePlus2, Loader2, ThumbsDown, ThumbsUp } from "lucide-react";
+import { useEffect, useRef, useState, type Ref } from "react";
+import { Check, Copy, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { formatMs, plural } from "@/lib/format";
 import type { ChatMessage, EmailItem, SuggestedDraft } from "@/types";
 import { MarkdownContent } from "./MarkdownContent";
+import { ToolRow } from "./ToolRow";
+
+type SaveResult = void | boolean;
 
 interface EmailAgentChatProps {
   selectedEmail: EmailItem | null;
@@ -16,30 +20,81 @@ interface EmailAgentChatProps {
     email_id?: string | null;
     conversation_id?: string | null;
     tone?: string;
-  }) => Promise<void>;
+  }) => Promise<SaveResult>;
   onNewConversation: () => void;
-  onRateMessage: (messageId: string, rating: 1 | -1) => Promise<void>;
-  onSaveSuggestedDraft: (
-    draft: SuggestedDraft,
-    emailId: string | null,
-  ) => Promise<void>;
-  onClearHistory: () => Promise<void>;
+  onRateMessage: (messageId: string, rating: 1 | -1) => Promise<SaveResult>;
+  /** "Save as draft": saves and stays here. Resolves true only when the save succeeded. */
+  onSaveSuggestedDraft: (draft: SuggestedDraft, emailId: string | null) => Promise<SaveResult>;
+  /** "Save and edit": saves, then opens the draft in Drafts. */
+  onSaveAndEditSuggestedDraft?: (draft: SuggestedDraft, emailId: string | null) => Promise<SaveResult>;
+  onClearHistory: () => Promise<SaveResult>;
   /** Optional lifted tone so the reading pane's ask bar uses the same choice. */
   tone?: string;
   onToneChange?: (tone: string) => void;
+  /** Drawer close control; omitted when the chat is embedded without a drawer. */
+  onClose?: () => void;
+  closeRef?: Ref<HTMLButtonElement>;
+  closeClassName?: string;
 }
 
-const QUICK_EMAIL_PROMPTS = [
-  "Summarize this email",
-  "What tasks do I need to do?",
-  "Draft a reply based on my tone",
-];
+const QUICK_EMAIL_PROMPTS = ["Summarize this email", "What tasks do I need to do?", "Draft a reply based on my tone"];
+const QUICK_INBOX_PROMPTS = ["Show me all urgent emails", "What tasks do I need to do?", "Summarize my inbox"];
 
-const QUICK_INBOX_PROMPTS = [
-  "Show me all urgent emails",
-  "What tasks do I need to do?",
-  "Summarize my inbox",
-];
+type CardState = "idle" | "saving" | "saved";
+
+function SuggestedReplyCard({
+  draft,
+  emailId,
+  busy,
+  onSave,
+  onSaveAndEdit,
+}: {
+  draft: SuggestedDraft;
+  emailId: string | null;
+  busy: boolean;
+  onSave: EmailAgentChatProps["onSaveSuggestedDraft"];
+  onSaveAndEdit?: EmailAgentChatProps["onSaveAndEditSuggestedDraft"];
+}) {
+  const [state, setState] = useState<CardState>("idle");
+  const wordCount = draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0;
+
+  // Decision state maps to real saves only (plan §6): "Saved" appears after the request succeeds.
+  const run = async (fn: EmailAgentChatProps["onSaveSuggestedDraft"]) => {
+    setState("saving");
+    const ok = await fn(draft, emailId);
+    setState(ok === true ? "saved" : "idle");
+  };
+
+  return (
+    <div className="rounded-lg border border-line-2 bg-surface-card">
+      <p className="flex justify-between gap-2 px-3 pt-3 text-small">
+        <span className="text-ink-3">Suggested reply</span>
+        <span className="font-mono text-meta text-ink-2">{plural(wordCount, "word")}</span>
+      </p>
+      <p className="px-3 pt-1 text-small text-ink">{draft.subject}</p>
+      <div className="px-3 pb-3 pt-1">
+        <p className="line-clamp-4 text-small text-ink-2">{draft.body}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2">
+        <span role="status" className="mr-auto text-meta text-ink-3">
+          {state === "saving" ? "Saving" : state === "saved" ? "Saved as a draft, not sent" : "Not saved yet"}
+        </span>
+        {state !== "saved" && (
+          <>
+            {onSaveAndEdit && (
+              <button type="button" disabled={busy || state === "saving"} onClick={() => void run(onSaveAndEdit)} className="btn btn-quiet">
+                Save and edit
+              </button>
+            )}
+            <button type="button" disabled={busy || state === "saving"} onClick={() => void run(onSave)} className="btn">
+              Save as draft
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function EmailAgentChat({
   selectedEmail,
@@ -50,9 +105,13 @@ export function EmailAgentChat({
   onNewConversation,
   onRateMessage,
   onSaveSuggestedDraft,
+  onSaveAndEditSuggestedDraft,
   onClearHistory,
   tone: toneProp,
   onToneChange,
+  onClose,
+  closeRef,
+  closeClassName = "",
 }: EmailAgentChatProps) {
   const [scope, setScope] = useState<"email" | "inbox">("email");
   const [localTone, setLocalTone] = useState("polite and professional");
@@ -64,11 +123,10 @@ export function EmailAgentChat({
   // means "show all history", so the old transcript stayed on screen.
   const [freshConversation, setFreshConversation] = useState(false);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const effectiveScope: "email" | "inbox" =
-    scope === "email" && selectedEmail ? "email" : "inbox";
-  const quickChips =
-    effectiveScope === "email" ? QUICK_EMAIL_PROMPTS : QUICK_INBOX_PROMPTS;
+  const effectiveScope: "email" | "inbox" = scope === "email" && selectedEmail ? "email" : "inbox";
+  const quickChips = effectiveScope === "email" ? QUICK_EMAIL_PROMPTS : QUICK_INBOX_PROMPTS;
 
   const visibleMessages = activeConversationId
     ? messages.filter((m) => m.conversation_id === activeConversationId)
@@ -86,6 +144,14 @@ export function EmailAgentChat({
       scrollEndRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [visibleMessages.length, busy]);
+
+  // Autosize the composer up to 240px.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(240, el.scrollHeight)}px`;
+  }, [query]);
 
   const submitQuery = async (text: string) => {
     const trimmed = text.trim();
@@ -111,159 +177,130 @@ export function EmailAgentChat({
     }
   };
 
-  const scopeClass = (active: boolean) =>
-    `rounded-[9px] px-2.5 py-0.5 text-xs disabled:opacity-40 ${
-      active ? "bg-glass-2 text-ink ring-1 ring-inset ring-line-2" : "text-ink-2 hover:text-ink"
-    }`;
-
   return (
-    <section className="glass flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="space-y-2.5 px-5 pb-3 pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="kicker !font-normal">Email Agent Copilot</h2>
-          <div className="flex gap-1.5">
-            <button type="button" disabled={busy} onClick={handleNewConversation} title="Start a fresh conversation ID" className="btn btn-sm">
+    <section className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-col gap-3 border-b border-line p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-title">Agent</h2>
+          <div className="flex items-center gap-1">
+            <button type="button" disabled={busy} onClick={handleNewConversation} title="Start a fresh conversation ID" className="btn btn-quiet">
               New
             </button>
             {messages.length > 0 && (
-              <button type="button" disabled={busy} onClick={() => void onClearHistory()} className="btn btn-sm">
+              <button type="button" disabled={busy} onClick={() => void onClearHistory()} className="btn btn-quiet">
                 Clear
+              </button>
+            )}
+            {onClose && (
+              <button ref={closeRef} type="button" onClick={onClose} aria-label="Close chat" className={`btn btn-quiet btn-icon ${closeClassName}`}>
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             )}
           </div>
         </div>
-
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex gap-1 rounded-xl border border-line p-1">
-            <button type="button" disabled={!selectedEmail} aria-pressed={effectiveScope === "email"} onClick={() => setScope("email")} className={scopeClass(effectiveScope === "email")}>
-              Selected Email
+          <div role="group" aria-label="Context" className="seg">
+            <button type="button" disabled={!selectedEmail} aria-pressed={effectiveScope === "email"} onClick={() => setScope("email")}>
+              This email
             </button>
-            <button type="button" aria-pressed={effectiveScope === "inbox"} onClick={() => setScope("inbox")} className={scopeClass(effectiveScope === "inbox")}>
-              Entire Inbox
+            <button type="button" aria-pressed={effectiveScope === "inbox"} onClick={() => setScope("inbox")}>
+              Whole inbox
             </button>
           </div>
-          <select aria-label="Reply tone" value={tone} onChange={(e) => setTone(e.target.value)} className="input !w-auto !py-1 !text-xs">
-            <option value="polite and professional">Tone: Polite &amp; Professional</option>
-            <option value="concise">Tone: Concise</option>
-            <option value="friendly">Tone: Friendly</option>
-            <option value="executive">Tone: Executive</option>
+          <select aria-label="Reply tone" value={tone} onChange={(e) => setTone(e.target.value)} className="select">
+            <option value="polite and professional">Polite and professional</option>
+            <option value="concise">Concise</option>
+            <option value="friendly">Friendly</option>
+            <option value="executive">Executive</option>
           </select>
         </div>
-
-        <div className="flex items-center justify-between gap-2 font-mono text-xs text-ink-3">
+        <div className="flex items-center justify-between gap-2 text-meta text-ink-3">
           <p className="min-w-0 truncate">
-            context:{" "}
             {effectiveScope === "email" && selectedEmail ? (
-              <span className="text-teal">{selectedEmail.id} &middot; {selectedEmail.subject}</span>
+              <>
+                About <span className="font-mono">{selectedEmail.id}</span> {selectedEmail.subject}
+              </>
             ) : (
-              <span className="text-ink-2">all loaded inbox emails</span>
+              "About every loaded email"
             )}
           </p>
           {activeConversationId && (
             <button type="button" onClick={() => void handleCopyConvId()} title="Copy conversation ID" className="inline-flex shrink-0 items-center gap-1 hover:text-ink">
-              <span>{activeConversationId}</span>
-              {copiedConv ? <Check className="h-3 w-3 text-lime" /> : <Copy className="h-3 w-3" />}
+              <span className="font-mono">{activeConversationId}</span>
+              {copiedConv ? <Check aria-hidden="true" className="h-3 w-3" /> : <Copy aria-hidden="true" className="h-3 w-3" />}
             </button>
           )}
         </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          {quickChips.map((chip) => (
-            <button key={chip} type="button" disabled={busy} onClick={() => void submitQuery(chip)} className="rounded-full border border-teal/30 bg-teal/[0.07] px-2.5 py-0.5 text-xs text-teal hover:bg-teal/[0.14] disabled:opacity-50">
-              {chip}
-            </button>
-          ))}
-        </div>
       </div>
 
-      <div className="sleek-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto border-t border-line px-5 py-4" aria-live="polite">
+      <div className="scroll flex min-h-0 flex-1 flex-col gap-4 p-4" aria-live="polite">
         {visibleMessages.length === 0 ? (
-          <div className="m-auto max-w-[280px] text-center">
-            <p>Ready to assist with your inbox</p>
-            <p className="mt-1 text-[13px] text-ink-3">
-              Click a quick prompt above or ask a question about the selected email or entire inbox.
-            </p>
-          </div>
+          <p className="m-auto max-w-[280px] text-center text-small text-ink-3">
+            Ask about the selected email or the whole inbox. Replies are drafted here and saved only when you choose.
+          </p>
         ) : (
           visibleMessages.map((msg) => {
-            const isUser = msg.role === "user";
+            if (msg.role === "user") {
+              return (
+                <div key={msg.id} className="max-w-[85%] shrink-0 self-end whitespace-pre-wrap break-words rounded-lg bg-surface-raised px-3 py-2">
+                  {msg.content}
+                </div>
+              );
+            }
             const suggested = msg.metadata?.suggested_draft as SuggestedDraft | undefined;
             const promptsUsed = (msg.metadata?.prompts_used as string[] | undefined) ?? [];
-            const trace = [
-              ...(promptsUsed.length ? ["prompts"] : []),
-              ...promptsUsed,
-              ...(msg.latency_ms != null ? [`${msg.latency_ms.toFixed(0)} ms`] : []),
-            ];
-
+            const subjectText = msg.scope === "email" && msg.email_id ? "Read 1 email" : "Read the inbox";
             return (
-              <Fragment key={msg.id}>
-                {!isUser && trace.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 self-start rounded-full border border-dashed border-line-2 px-2.5 py-1 font-mono text-xs text-ink-3">
-                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-violet" />
-                    {trace.map((part, idx) => (
-                      <span key={`${part}-${idx}`}>{idx > 0 ? `· ${part}` : part}</span>
-                    ))}
-                  </div>
-                )}
-                <div
-                  className={`max-w-[88%] shrink-0 rounded-2xl border px-4 py-3 text-sm ${
-                    isUser
-                      ? "self-end rounded-br-md border-line-2 bg-glass-2"
-                      : "self-start rounded-bl-md border-teal/20 bg-teal/[0.07]"
-                  }`}
+              <div key={msg.id} className="flex shrink-0 flex-col gap-2">
+                <ToolRow
+                  status="done"
+                  title={subjectText}
+                  detail={promptsUsed.length ? ` with ${plural(promptsUsed.length, "prompt")}` : undefined}
+                  meta={msg.latency_ms != null ? formatMs(msg.latency_ms) : undefined}
+                  flush
                 >
-                  <p className="mb-1 font-mono text-xs tracking-[0.08em] text-ink-2">{isUser ? "YOU" : "AGENT"}</p>
-                  {isUser ? (
-                    <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-                  ) : (
-                    <MarkdownContent content={msg.content} />
-                  )}
-
-                  {!isUser && suggested && (
-                    <div className="mt-3 rounded-xl border border-lime/25 bg-lime/[0.06] p-3">
-                      <p className="text-[13px] font-medium text-lime">Draft Ready: {suggested.subject}</p>
-                      <p className="mt-1 line-clamp-2 text-[13px] text-ink-2">{suggested.body}</p>
-                      <button type="button" disabled={busy} onClick={() => void onSaveSuggestedDraft(suggested, msg.email_id ?? null)} className="btn btn-sm mt-2.5">
-                        <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
-                        Save as Draft (Not Sent)
-                      </button>
-                    </div>
-                  )}
-
-                  {!isUser && (
-                    <div className="mt-2 flex justify-end gap-1">
-                      {([1, -1] as const).map((rating) => (
-                        <button
-                          key={rating}
-                          type="button"
-                          disabled={busy}
-                          aria-label={rating === 1 ? "Rate response helpful" : "Rate response unhelpful"}
-                          aria-pressed={msg.quality_rating === rating}
-                          onClick={() => void onRateMessage(msg.id, rating)}
-                          className={`rounded-md p-1.5 ${
-                            msg.quality_rating !== rating
-                              ? "text-ink-3 hover:bg-glass-2 hover:text-ink"
-                              : rating === 1
-                                ? "bg-lime/15 text-lime"
-                                : "bg-coral/15 text-coral"
-                          }`}
-                        >
-                          {rating === 1 ? <ThumbsUp className="h-3.5 w-3.5" /> : <ThumbsDown className="h-3.5 w-3.5" />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <p className="flex flex-wrap gap-x-3 text-meta text-ink-3">
+                    {promptsUsed.map((p) => (
+                      <span key={p} className="font-mono">
+                        {p}
+                      </span>
+                    ))}
+                    {msg.model_name && <span className="font-mono">{msg.model_name}</span>}
+                    {msg.email_id && <span className="font-mono">{msg.email_id}</span>}
+                  </p>
+                </ToolRow>
+                <MarkdownContent content={msg.content} />
+                {suggested && (
+                  <SuggestedReplyCard
+                    draft={suggested}
+                    emailId={msg.email_id ?? null}
+                    busy={busy}
+                    onSave={onSaveSuggestedDraft}
+                    onSaveAndEdit={onSaveAndEditSuggestedDraft}
+                  />
+                )}
+                <div className="flex gap-1">
+                  {([1, -1] as const).map((rating) => (
+                    <button
+                      key={rating}
+                      type="button"
+                      disabled={busy}
+                      aria-label={rating === 1 ? "Rate response helpful" : "Rate response unhelpful"}
+                      aria-pressed={msg.quality_rating === rating}
+                      onClick={() => void onRateMessage(msg.id, rating)}
+                      className={`btn btn-quiet btn-icon ${msg.quality_rating === rating ? "bg-surface-raised text-ink" : ""}`}
+                    >
+                      {rating === 1 ? <ThumbsUp aria-hidden="true" className="h-[14px] w-[14px]" /> : <ThumbsDown aria-hidden="true" className="h-[14px] w-[14px]" />}
+                    </button>
+                  ))}
                 </div>
-              </Fragment>
+              </div>
             );
           })
         )}
 
         {busy && (
-          <div className="flex items-center gap-2 self-start rounded-full border border-dashed border-line-2 px-2.5 py-1 font-mono text-xs text-ink-3">
-            <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-violet" />
-            <span>Analyzing with Prompt Brain...</span>
-          </div>
+          <ToolRow status="running" title={effectiveScope === "email" && selectedEmail ? "Reading 1 email" : "Reading the inbox"} flush />
         )}
         <div ref={scrollEndRef} />
       </div>
@@ -273,19 +310,35 @@ export function EmailAgentChat({
           e.preventDefault();
           void submitQuery(query);
         }}
-        className="m-4 mt-0 flex items-center gap-2 rounded-2xl border border-line-2 bg-field p-2"
+        className="flex flex-col gap-2 px-4 pb-4"
       >
-        <input
-          type="text"
-          aria-label="Ask Email Agent"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Ask about this email or your entire inbox..."
-          className="min-w-0 flex-1 rounded-lg bg-transparent px-2.5 py-1.5 text-sm"
-        />
-        <button type="submit" disabled={busy || !query.trim()} aria-label="Send chat message" className="btn btn-primary !h-[38px]">
-          Send
-        </button>
+        <div className="flex flex-wrap gap-1">
+          {quickChips.map((chip) => (
+            <button key={chip} type="button" disabled={busy} onClick={() => void submitQuery(chip)} className="chip">
+              {chip}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-end gap-2 rounded-lg border border-edge bg-surface-card py-2 pl-3 pr-2 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus">
+          <textarea
+            ref={inputRef}
+            rows={2}
+            aria-label="Ask Email Agent"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void submitQuery(query);
+              }
+            }}
+            placeholder="Ask about this email or the whole inbox"
+            className="min-h-10 min-w-0 flex-1 resize-none bg-transparent pt-1 outline-none placeholder:text-ink-3"
+          />
+          <button type="submit" disabled={busy || !query.trim()} aria-label="Send chat message" className="btn">
+            Send
+          </button>
+        </div>
       </form>
     </section>
   );

@@ -51,6 +51,7 @@ export default function HomePage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [statusAction, setStatusAction] = useState<{ label: string; run: () => void } | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   const [chatOpen, setChatOpen] = useState(false);
@@ -79,9 +80,23 @@ export default function HomePage() {
     }
   };
 
-  const notifyStatus = (msg: string) => {
+  const notifyStatus = (msg: string, action?: { label: string; run: () => void }) => {
     setStatusBanner(msg);
-    setTimeout(() => setStatusBanner((prev) => (prev === msg ? null : prev)), 4000);
+    setStatusAction(action ?? null);
+    setTimeout(
+      () =>
+        setStatusBanner((prev) => {
+          if (prev !== msg) return prev;
+          setStatusAction(null);
+          return null;
+        }),
+      action ? 8000 : 4000,
+    );
+  };
+
+  const dismissStatus = () => {
+    setStatusBanner(null);
+    setStatusAction(null);
   };
 
   const refreshDetail = useCallback(async (emailId: string | null) => {
@@ -157,13 +172,17 @@ export default function HomePage() {
     void refreshDetail(selectedEmailId);
   }, [selectedEmailId, refreshDetail]);
 
-  const runAction = async (fn: () => Promise<void>) => {
+  // Resolves true only when the action succeeded, so callers can show receipts
+  // ("Saved, not sent") that reflect a real save rather than a click.
+  const runAction = async (fn: () => Promise<void>): Promise<boolean> => {
     setBusy(true);
     setErrorBanner(null);
     try {
       await fn();
+      return true;
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Operation failed.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -270,10 +289,7 @@ export default function HomePage() {
       await refreshObservability();
     });
 
-  const handleSaveSuggestedDraft = (
-    draft: SuggestedDraft,
-    emailId: string | null,
-  ) =>
+  const saveSuggestedDraft = (draft: SuggestedDraft, emailId: string | null, openEditor: boolean) =>
     runAction(async () => {
       const created = await api.createDraft({
         email_id: emailId,
@@ -284,9 +300,21 @@ export default function HomePage() {
       });
       setDrafts(await api.listDrafts());
       setSelectedDraftId(created.id);
-      setActiveTab("drafts");
-      notifyStatus("Saved as a draft, not sent.");
+      if (openEditor) {
+        setActiveTab("drafts");
+        notifyStatus("Saved as a draft, not sent. Edit it here.");
+      } else {
+        notifyStatus("Saved as a draft, not sent.");
+      }
     });
+
+  // "Save as draft": save and stay in the conversation.
+  const handleSaveSuggestedDraft = (draft: SuggestedDraft, emailId: string | null) =>
+    saveSuggestedDraft(draft, emailId, false);
+
+  // "Save and edit": save, then open the draft in Drafts.
+  const handleSaveAndEditSuggestedDraft = (draft: SuggestedDraft, emailId: string | null) =>
+    saveSuggestedDraft(draft, emailId, true);
 
   const handleClearChat = () =>
     runAction(async () => {
@@ -349,11 +377,32 @@ export default function HomePage() {
 
   const handleDeleteDraft = (draftId: string) =>
     runAction(async () => {
+      const removed = drafts.find((d) => d.id === draftId) ?? null;
       await api.deleteDraft(draftId);
       const next = await api.listDrafts();
       setDrafts(next);
       setSelectedDraftId(next[0]?.id ?? null);
-      notifyStatus("Draft deleted.");
+      notifyStatus(
+        "Draft deleted.",
+        removed
+          ? {
+              label: "Undo",
+              run: () =>
+                void runAction(async () => {
+                  const restored = await api.createDraft({
+                    email_id: removed.email_id,
+                    subject: removed.subject,
+                    body: removed.body,
+                    suggested_followups: removed.suggested_followups,
+                    metadata: removed.metadata,
+                  });
+                  setDrafts(await api.listDrafts());
+                  setSelectedDraftId(restored.id);
+                  notifyStatus("Draft restored, not sent.");
+                }),
+            }
+          : undefined,
+      );
     });
 
 
@@ -384,9 +433,18 @@ export default function HomePage() {
       onNewConversation={() => setActiveConversationId(null)}
       onRateMessage={handleRateMessage}
       onSaveSuggestedDraft={handleSaveSuggestedDraft}
+      onSaveAndEditSuggestedDraft={handleSaveAndEditSuggestedDraft}
       onClearHistory={handleClearChat}
+      onClose={() => setChatOpen(false)}
+      closeRef={closeChatRef}
+      closeClassName={activeTab === "drafts" ? "lg:hidden" : ""}
     />
   );
+
+  // One drawer: an overlay on Inbox, docked beside the editor on Drafts at lg and up,
+  // absent elsewhere. It stays mounted (invisible) while closed so its state survives.
+  const showDrawer = !initialLoading && (activeTab === "inbox" || activeTab === "drafts");
+  const docked = activeTab === "drafts";
 
   return (
     <div className="flex h-screen flex-col bg-surface-page lg:flex-row">
@@ -417,13 +475,14 @@ export default function HomePage() {
           </div>
         )}
 
+        <div className="relative flex min-h-0 flex-1">
         {initialLoading ? (
           <div role="status" className="m-auto text-small text-ink-2">
             Connecting to the backend
           </div>
         ) : activeTab === "inbox" ? (
           <>
-            <div className="min-h-0 flex-1">
+            <div className="min-h-0 min-w-0 flex-1">
               <InboxViewer
                 emails={emails}
                 selectedEmailId={selectedEmailId}
@@ -454,24 +513,9 @@ export default function HomePage() {
                 onProcessInbox={handleProcessInbox}
               />
             </div>
-            <aside
-              aria-label="Agent chat"
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setChatOpen(false);
-              }}
-              className={`fixed inset-y-0 right-0 z-30 flex w-full max-w-[400px] flex-col border-l border-line bg-surface-page shadow-overlay transition-[transform,visibility] duration-200 ${
-                chatOpen ? "visible translate-x-0" : "invisible translate-x-full"
-              }`}
-            >
-              <button ref={closeChatRef} type="button" onClick={() => setChatOpen(false)} className="btn btn-quiet m-2 self-end">
-                <X aria-hidden="true" className="h-4 w-4" />
-                Close chat
-              </button>
-              <div className="min-h-0 flex-1">{chat}</div>
-            </aside>
           </>
         ) : activeTab === "prompts" ? (
-          <div className="scroll min-h-0 flex-1 p-6">
+          <div className="scroll min-h-0 min-w-0 flex-1 p-6">
             <PromptBrainPanel
               prompts={prompts}
               busy={busy}
@@ -483,8 +527,7 @@ export default function HomePage() {
             />
           </div>
         ) : activeTab === "drafts" ? (
-          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_400px]">
-            <div className="min-h-0">
+          <div className="min-h-0 min-w-0 flex-1">
               <DraftsStudio
                 drafts={drafts}
                 emails={emails}
@@ -495,12 +538,11 @@ export default function HomePage() {
                 onCreateManualDraft={handleCreateManualDraft}
                 onUpdateDraft={handleUpdateDraft}
                 onDeleteDraft={handleDeleteDraft}
+                onOpenChat={() => setChatOpen(true)}
               />
-            </div>
-            <div className="min-h-0 border-l border-line">{chat}</div>
           </div>
         ) : (
-          <div className="scroll min-h-0 flex-1 p-6">
+          <div className="scroll min-h-0 min-w-0 flex-1 p-6">
             <ObservabilityPanel
               dbStatus={dbStatus}
               metrics={obsMetrics}
@@ -518,13 +560,41 @@ export default function HomePage() {
           </div>
         )}
 
+        {showDrawer && (
+          <aside
+            aria-label="Agent chat"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setChatOpen(false);
+            }}
+            className={`fixed inset-y-0 right-0 z-30 flex w-full max-w-[400px] flex-col border-l border-line bg-surface-page shadow-overlay transition-[transform,visibility] duration-200 ${
+              chatOpen ? "visible translate-x-0" : "invisible translate-x-full"
+            } ${docked ? "lg:visible lg:static lg:z-auto lg:w-[400px] lg:shrink-0 lg:translate-x-0 lg:shadow-none" : ""}`}
+          >
+            {chat}
+          </aside>
+        )}
+        </div>
+
         {statusBanner && (
           <div
             role="status"
             className="absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-32px)] -translate-x-1/2 items-center gap-3 rounded-md border border-line-2 bg-surface-raised py-1 pl-3 pr-1 text-small text-ink shadow-overlay"
           >
             <span className="min-w-0">{statusBanner}</span>
-            <button type="button" onClick={() => setStatusBanner(null)} aria-label="Dismiss notification" className="btn btn-quiet btn-icon">
+            {statusAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  const action = statusAction;
+                  dismissStatus();
+                  action.run();
+                }}
+                className="btn btn-quiet"
+              >
+                {statusAction.label}
+              </button>
+            )}
+            <button type="button" onClick={dismissStatus} aria-label="Dismiss notification" className="btn btn-quiet btn-icon">
               <X aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>

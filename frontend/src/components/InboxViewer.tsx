@@ -26,17 +26,17 @@ interface InboxViewerProps {
   onSelectEmail: (id: string) => void;
   onSearchChange: (q: string) => void;
   onClearFilter: () => void;
-  onGenerateReplyDraft: (emailId: string) => Promise<void>;
-  onUploadJson: (rawJson: string) => Promise<void>;
+  onGenerateReplyDraft: (emailId: string) => Promise<void | boolean>;
+  onUploadJson: (rawJson: string) => Promise<void | boolean>;
   onOpenChat: () => void;
-  onAskAgent: (query: string) => Promise<void>;
-  onLoadMockInbox: () => Promise<void>;
-  onProcessInbox: () => Promise<void>;
+  onAskAgent: (query: string) => Promise<void | boolean>;
+  onLoadMockInbox: () => Promise<void | boolean>;
+  onProcessInbox: () => Promise<void | boolean>;
 }
 
 const rowId = (id: string) => `email-row-${id}`;
 
-function ImportForm({ busy, onUploadJson, onDone }: { busy: boolean; onUploadJson: (raw: string) => Promise<void>; onDone: () => void }) {
+function ImportForm({ busy, onUploadJson, onDone }: { busy: boolean; onUploadJson: (raw: string) => Promise<void | boolean>; onDone: () => void }) {
   const [text, setText] = useState("");
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -16,9 +16,6 @@ function walk(dir: string): string[] {
 
 // Files not yet recomposed in the phased rollout (plan §11). Shrinks to empty by phase 6.
 const PENDING = new Set<string>([
-  "src/app/page.tsx",
-  "src/components/DraftsStudio.tsx",
-  "src/components/EmailAgentChat.tsx",
   "src/components/ObservabilityPanel.tsx",
   "src/components/PromptBrainPanel.tsx",
 ]);

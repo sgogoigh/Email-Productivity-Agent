@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Plus, Save, Sparkles, Trash2 } from "lucide-react";
+import { ChevronRight, MessageSquare } from "lucide-react";
+import { formatClock, formatMs, formatWhen, plural } from "@/lib/format";
 import type { DraftItem, EmailItem } from "@/types";
+import { LineDiff } from "./LineDiff";
+import { ToolRow } from "./ToolRow";
+import { Kbd } from "./ui";
 
 interface DraftsStudioProps {
   drafts: DraftItem[];
@@ -16,13 +20,13 @@ interface DraftsStudioProps {
     tone?: string;
     recipient?: string;
     subject_hint?: string;
-  }) => Promise<void>;
+  }) => Promise<void | boolean>;
   onCreateManualDraft: (payload: {
     subject: string;
     body: string;
     email_id?: string | null;
     suggested_followups?: string[];
-  }) => Promise<void>;
+  }) => Promise<void | boolean>;
   onUpdateDraft: (
     draftId: string,
     payload: {
@@ -30,8 +34,50 @@ interface DraftsStudioProps {
       body: string;
       suggested_followups: string[];
     },
-  ) => Promise<void>;
-  onDeleteDraft: (draftId: string) => Promise<void>;
+  ) => Promise<void | boolean>;
+  onDeleteDraft: (draftId: string) => Promise<void | boolean>;
+  /** Shown below 1024px, where the agent drawer is not docked. */
+  onOpenChat?: () => void;
+}
+
+const words = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0);
+
+function recipientFor(draft: DraftItem | null, emails: EmailItem[]): string {
+  if (!draft) return "";
+  const linked = emails.find((e) => e.id === draft.email_id);
+  if (linked) return `${linked.sender} <${linked.sender_email}>`;
+  return typeof draft.metadata?.recipient === "string" ? draft.metadata.recipient : "Not set";
+}
+
+function Provenance({ draft }: { draft: DraftItem }) {
+  const m = draft.metadata ?? {};
+  const latency = typeof m.generation_latency_ms === "number" ? m.generation_latency_ms : null;
+  const hash = typeof m.prompt_hash === "string" ? m.prompt_hash : null;
+  const threadCount = typeof m.thread_email_count === "number" ? m.thread_email_count : 0;
+  const tasks = Array.isArray(m.action_items) ? m.action_items.length : 0;
+  if (latency != null || hash) {
+    return (
+      <ToolRow
+        status="done"
+        title={threadCount > 0 ? "Drafted from the thread" : "Drafted with auto_reply"}
+        detail={tasks > 0 ? `, answers ${plural(tasks, "task")}` : undefined}
+        meta={formatMs(latency)}
+        flush
+      >
+        <p className="flex flex-wrap gap-x-3 text-meta text-ink-3">
+          {hash && (
+            <span>
+              Prompt <span className="font-mono">auto_reply {hash}</span>
+            </span>
+          )}
+          {typeof m.tone === "string" && <span>Tone {m.tone}</span>}
+          {threadCount > 0 && <span>{plural(threadCount, "message")} in the thread</span>}
+        </p>
+      </ToolRow>
+    );
+  }
+  if (m.source === "email_agent_chat") return <ToolRow status="done" title="Saved from the agent chat" flush />;
+  return null;
 }
 
 export function DraftsStudio({
@@ -44,17 +90,18 @@ export function DraftsStudio({
   onCreateManualDraft,
   onUpdateDraft,
   onDeleteDraft,
+  onOpenChat,
 }: DraftsStudioProps) {
-  const activeDraft =
-    drafts.find((d) => d.id === selectedDraftId) ?? drafts[0] ?? null;
+  const activeDraft = drafts.find((d) => d.id === selectedDraftId) ?? drafts[0] ?? null;
 
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [followupsText, setFollowupsText] = useState("");
-  const [savedFlag, setSavedFlag] = useState(false);
-  const [copiedBody, setCopiedBody] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const [showNewComposer, setShowNewComposer] = useState(false);
+  const [showComposer, setShowComposer] = useState(false);
   const [newRecipient, setNewRecipient] = useState("");
   const [newSubjectHint, setNewSubjectHint] = useState("");
   const [newInstruction, setNewInstruction] = useState("");
@@ -70,45 +117,61 @@ export function DraftsStudio({
 
   useEffect(() => {
     const draft = activeDraftRef.current;
-    if (draft) {
-      setSubject(draft.subject);
-      setBody(draft.body);
-      setFollowupsText(draft.suggested_followups.join("\n"));
-    } else {
-      setSubject("");
-      setBody("");
-      setFollowupsText("");
-    }
+    setSubject(draft?.subject ?? "");
+    setBody(draft?.body ?? "");
+    setFollowupsText(draft?.suggested_followups.join("\n") ?? "");
+    setConfirmDelete(false);
   }, [activeDraftId, activeDraftUpdatedAt]);
 
-  const handleSaveChanges = async (e: React.FormEvent) => {
+  const followups = followupsText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const dirty =
+    activeDraft != null &&
+    (subject !== activeDraft.subject || body !== activeDraft.body || followups.join("\n") !== activeDraft.suggested_followups.join("\n"));
+
+  // Unsaved edits: warn before the tab closes.
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirty]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeDraft) return;
-    const followups = followupsText
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-    await onUpdateDraft(activeDraft.id, {
-      subject: subject.trim(),
-      body,
-      suggested_followups: followups,
-    });
-    setSavedFlag(true);
-    setTimeout(() => setSavedFlag(false), 2500);
+    if (!activeDraft || saving) return;
+    setSaving(true);
+    try {
+      await onUpdateDraft(activeDraft.id, { subject: subject.trim(), body, suggested_followups: followups });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleCopyDraft = async () => {
-    if (!activeDraft) return;
+  const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(`Subject: ${subject}\n\n${body}`);
-      setCopiedBody(true);
-      setTimeout(() => setCopiedBody(false), 2000);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     } catch {
       // Clipboard API unavailable
     }
   };
 
-  const handleAiGenerateNew = async (e: React.FormEvent) => {
+  const resetComposer = () => {
+    setNewRecipient("");
+    setNewSubjectHint("");
+    setNewInstruction("");
+    setNewEmailRef("");
+    setShowComposer(false);
+  };
+
+  const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     await onGenerateDraft({
       email_id: newEmailRef || null,
@@ -117,172 +180,191 @@ export function DraftsStudio({
       instruction: newInstruction.trim() || undefined,
       tone: "polite and professional",
     });
-    setNewRecipient("");
-    setNewSubjectHint("");
-    setNewInstruction("");
-    setNewEmailRef("");
-    setShowNewComposer(false);
+    resetComposer();
   };
 
-  const handleCreateBlank = async () => {
+  const handleBlank = async () => {
     await onCreateManualDraft({
-      subject: newSubjectHint.trim() || "New Email Draft",
-      body:
-        newInstruction.trim() ||
-        "Hi,\n\n[Write your draft here]\n\nBest regards,\nAlex",
+      subject: newSubjectHint.trim() || "New email draft",
+      body: newInstruction.trim() || "Hi,\n\n\n\nBest regards,\nAlex",
       email_id: newEmailRef || null,
       suggested_followups: [],
     });
-    setShowNewComposer(false);
+    resetComposer();
   };
 
-  const wordCount = body.trim() ? body.trim().split(/\s+/).length : 0;
-
-  const linkedEmail = emails.find((e) => e.id === activeDraft?.email_id) ?? null;
-  const recipient = linkedEmail
-    ? `${linkedEmail.sender} <${linkedEmail.sender_email}>`
-    : typeof activeDraft?.metadata?.recipient === "string"
-      ? activeDraft.metadata.recipient
-      : "Not set";
-
-  const fieldRow = "grid grid-cols-[72px_minmax(0,1fr)] items-center border-b border-line py-2";
-  const fieldLabel = "font-mono text-xs text-ink-3";
+  const field = "grid min-h-9 grid-cols-[64px_minmax(0,1fr)] items-center border-b border-line text-small";
 
   return (
-    <section className="glass sleek-scroll flex h-full min-h-0 flex-col gap-3.5 overflow-y-auto px-6 py-5">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="kicker !font-normal">Drafts &middot; Safe Storage Mode</h2>
-        <button type="button" onClick={() => setShowNewComposer((prev) => !prev)} className="btn btn-sm">
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          New Draft
-        </button>
-      </div>
-
-      {showNewComposer && (
-        <form onSubmit={(e) => void handleAiGenerateNew(e)} className="space-y-2.5 rounded-2xl border border-line-2 bg-field p-3.5">
-          <h3 className="text-sm">Generate AI Draft or Blank Draft</h3>
-          <label className="block">
-            <span className={fieldLabel}>reply to email (optional)</span>
-            <select value={newEmailRef} onChange={(e) => setNewEmailRef(e.target.value)} className="input mt-1 !text-[13px]">
-              <option value="">Standalone New Email</option>
-              {emails.map((em) => (
-                <option key={em.id} value={em.id}>{em.sender}: {em.subject}</option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>recipient</span>
-            <input type="text" value={newRecipient} onChange={(e) => setNewRecipient(e.target.value)} placeholder="maya.lin@acme-corp.io" className="input mt-1 !text-[13px]" />
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>subject hint</span>
-            <input type="text" value={newSubjectHint} onChange={(e) => setNewSubjectHint(e.target.value)} placeholder="Q4 Cloud Budget Alignment" className="input mt-1 !text-[13px]" />
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>instructions / key points</span>
-            <textarea rows={2} value={newInstruction} onChange={(e) => setNewInstruction(e.target.value)} placeholder="e.g., Ask for an agenda and propose Thursday 2 PM..." className="input mt-1 !text-[13px]" />
-          </label>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" onClick={() => setShowNewComposer(false)} className="btn btn-sm">Cancel</button>
-            <button type="button" disabled={busy} onClick={() => void handleCreateBlank()} className="btn btn-sm">Create Blank Draft</button>
-            <button type="submit" disabled={busy} className="btn btn-sm btn-primary">
-              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-              Generate with Auto-Reply Prompt
-            </button>
-          </div>
-        </form>
-      )}
-
-      {drafts.length === 0 ? (
-        <div className="m-auto text-center">
-          <p>No drafts saved yet</p>
-          <p className="mt-1 text-[13px] text-ink-3">Generate a reply from any email or click New Draft.</p>
-        </div>
-      ) : (
-        <ul aria-label="Saved drafts" className="sleek-scroll flex shrink-0 gap-2 overflow-x-auto pb-1">
-          {drafts.map((draft) => {
-            const isSelected = activeDraft?.id === draft.id;
-            return (
-              <li key={draft.id} className="shrink-0">
-                <button
-                  type="button"
-                  aria-current={isSelected ? "true" : undefined}
-                  onClick={() => onSelectDraft(draft.id)}
-                  className={`w-[180px] rounded-[14px] border px-3 py-2 text-left ${
-                    isSelected ? "border-teal/30 bg-teal/[0.08]" : "border-line bg-glass hover:bg-glass-2"
-                  }`}
-                >
-                  <span className="block truncate text-[13px]">{draft.subject}</span>
-                  <span className="block font-mono text-xs text-ink-2">
-                    {draft.status} &middot; {new Date(draft.updated_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                  </span>
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] md:grid-cols-[256px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
+      {/* Draft list */}
+      <section aria-label="Saved drafts" className="flex min-h-0 flex-col border-line bg-surface-page max-md:max-h-[40vh] max-md:border-b md:border-r">
+        <div className="flex flex-col gap-1 px-4 pb-3 pt-5">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-title">Drafts</h1>
+            <div className="flex items-center gap-1">
+              {onOpenChat && (
+                <button type="button" onClick={onOpenChat} aria-label="Open agent chat" className="btn btn-quiet btn-icon lg:hidden">
+                  <MessageSquare aria-hidden="true" className="h-4 w-4" />
                 </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {activeDraft && (
-        <form onSubmit={(e) => void handleSaveChanges(e)} className="flex flex-1 flex-col gap-3">
-          <div>
-            <div className={fieldRow}>
-              <span className={fieldLabel}>to</span>
-              <span className="truncate text-[13px] text-ink-2">{recipient}</span>
+              )}
+              <button type="button" aria-expanded={showComposer} onClick={() => setShowComposer((v) => !v)} className="btn btn-quiet">
+                New draft
+              </button>
             </div>
-            <label className={fieldRow}>
-              <span className={fieldLabel}>subject</span>
-              <input type="text" required value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full rounded-md bg-transparent px-1 py-0.5 text-[13px]" />
-            </label>
           </div>
+          <p className="text-meta text-ink-3">{drafts.length} saved, none sent</p>
+        </div>
+        {drafts.length === 0 ? (
+          <p className="px-4 py-6 text-small text-ink-3">No drafts yet. Open an email and press D.</p>
+        ) : (
+          <ul className="scroll min-h-0 flex-1 border-t border-line">
+            {drafts.map((draft) => {
+              const selected = activeDraft?.id === draft.id;
+              const to = recipientFor(draft, emails).replace(/\s*<.*>$/, "");
+              const edited = draft.updated_at !== draft.created_at;
+              return (
+                <li key={draft.id}>
+                  <button
+                    type="button"
+                    aria-current={selected ? "true" : undefined}
+                    onClick={() => onSelectDraft(draft.id)}
+                    className={`flex w-full flex-col gap-0.5 border-b border-line px-4 py-3 text-left text-small text-ink-2 transition-colors hover:bg-surface-card active:bg-surface-raised ${
+                      selected ? "bg-surface-raised shadow-bar" : ""
+                    }`}
+                  >
+                    <span className="truncate text-body text-ink">{draft.subject}</span>
+                    <span className="truncate">to {to}</span>
+                    <span className="flex justify-between gap-2 text-meta text-ink-3">
+                      <span>{edited ? "edited" : "saved"}</span>
+                      <span>
+                        <time className="font-mono" dateTime={draft.updated_at}>{formatWhen(draft.updated_at)}</time>, {plural(words(draft.body), "word")}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
-          <textarea
-            aria-label="Email body"
-            rows={7}
-            required
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            className="sleek-scroll min-h-[150px] w-full flex-1 resize-none rounded-xl border border-transparent bg-transparent py-1 text-sm leading-7 hover:border-line focus:border-line-2 focus:px-2"
-          />
-          <p className="-mt-2 text-right font-mono text-xs text-ink-3">
-            {wordCount} words{activeDraft.email_id ? ` · linked ${activeDraft.email_id}` : ""}
-          </p>
-
-          <p className="flex items-center gap-2.5 rounded-xl border border-lime/25 bg-lime/[0.06] px-3 py-2.5 text-[13px] text-lime">
-            <span aria-hidden="true">&#9679;</span>
-            Saved as a {activeDraft.status}. Nothing is sent without your review.
-          </p>
-
-          <details className="rounded-xl border border-line px-3 py-2">
-            <summary className="cursor-pointer select-none font-mono text-xs text-ink-3">
-              follow-ups ({followupsText.split("\n").filter((l) => l.trim()).length}) and JSON metadata
-            </summary>
-            <label className="mt-2 block">
-              <span className={fieldLabel}>follow-ups (one per line)</span>
-              <textarea rows={2} value={followupsText} onChange={(e) => setFollowupsText(e.target.value)} className="input mt-1 !text-[13px]" />
+      {/* Editor, or the new-draft composer */}
+      <section aria-label="Draft editor" className="flex min-h-0 flex-col bg-surface-card">
+        {showComposer ? (
+          <form onSubmit={(e) => void handleGenerate(e)} className="scroll flex min-h-0 flex-1 flex-col gap-4 px-6 pb-6 pt-6 lg:px-8">
+            <h2 className="text-title">New draft</h2>
+            <label className="flex flex-col gap-1 text-small text-ink-2">
+              Reply to
+              <select value={newEmailRef} onChange={(e) => setNewEmailRef(e.target.value)} className="select h-8 text-body">
+                <option value="">Nothing, a new email</option>
+                {emails.map((em) => (
+                  <option key={em.id} value={em.id}>
+                    {em.sender}: {em.subject}
+                  </option>
+                ))}
+              </select>
             </label>
-            <pre className="sleek-scroll mt-2 max-h-40 overflow-auto font-mono text-xs text-sky">
-              {JSON.stringify({ status: activeDraft.status, ...activeDraft.metadata }, null, 2)}
-            </pre>
-          </details>
+            <label className="flex flex-col gap-1 text-small text-ink-2">
+              Recipient
+              <input type="text" value={newRecipient} onChange={(e) => setNewRecipient(e.target.value)} placeholder="name@example.com" className="input" />
+            </label>
+            <label className="flex flex-col gap-1 text-small text-ink-2">
+              Subject hint
+              <input type="text" value={newSubjectHint} onChange={(e) => setNewSubjectHint(e.target.value)} placeholder="Q4 cloud budget" className="input" />
+            </label>
+            <label className="flex flex-col gap-1 text-small text-ink-2">
+              Instructions
+              <textarea rows={3} value={newInstruction} onChange={(e) => setNewInstruction(e.target.value)} placeholder="Ask for an agenda and propose Thursday 2 PM" className="input" />
+            </label>
+            <div className="mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+              <span className="mr-auto text-small text-ink-3">Drafts are saved, never sent</span>
+              <button type="button" onClick={resetComposer} className="btn btn-quiet">
+                Cancel
+              </button>
+              <button type="button" disabled={busy} onClick={() => void handleBlank()} className="btn btn-quiet">
+                Blank draft
+              </button>
+              <button type="submit" disabled={busy} className="btn btn-primary">
+                Draft with auto_reply
+              </button>
+            </div>
+          </form>
+        ) : !activeDraft ? (
+          <p className="m-auto p-8 text-small text-ink-3">Nothing to edit. Draft a reply from the inbox, or start a new draft.</p>
+        ) : (
+          <form onSubmit={(e) => void handleSave(e)} className="flex min-h-0 flex-1 flex-col">
+            <div className="scroll flex min-h-0 flex-1 flex-col gap-4 px-6 pb-4 pt-6 lg:px-8">
+              <div className="flex flex-col">
+                <p className={field}>
+                  <span className="text-ink-3">To</span>
+                  <span className="truncate text-ink">{recipientFor(activeDraft, emails)}</span>
+                </p>
+                <label className={field}>
+                  <span className="text-ink-3">Subject</span>
+                  <input type="text" required value={subject} onChange={(e) => setSubject(e.target.value)} className="h-8 w-full rounded-sm bg-transparent px-1 text-ink" />
+                </label>
+              </div>
 
-          <div className="sticky -bottom-5 mt-auto flex flex-wrap items-center gap-2 pb-5 pt-1">
-            <button type="button" disabled={busy} onClick={() => void onDeleteDraft(activeDraft.id)} className="btn btn-danger">
-              <Trash2 aria-hidden="true" className="h-4 w-4" />
-              Delete
-            </button>
-            <button type="submit" disabled={busy} className="btn">
-              <Save aria-hidden="true" className="h-4 w-4" />
-              Save Draft
-            </button>
-            {savedFlag && <span role="status" className="text-[13px] text-lime">Draft saved</span>}
-            <button type="button" onClick={() => void handleCopyDraft()} className="btn btn-primary ml-auto">
-              {copiedBody ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}
-              {copiedBody ? "Copied" : "Copy to mail client"}
-            </button>
-          </div>
-        </form>
-      )}
-    </section>
+              <Provenance draft={activeDraft} />
+
+              <textarea
+                aria-label="Email body"
+                rows={10}
+                required
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                className="min-h-[220px] w-full max-w-[64ch] flex-1 resize-none rounded-md bg-transparent py-1 text-read text-ink"
+              />
+
+              {dirty && <LineDiff before={activeDraft.body} after={body} />}
+
+              <details className="tool rounded-lg border border-line">
+                <summary className="tool-line">
+                  <span aria-hidden="true" />
+                  <span>Follow-ups, {followups.length}</span>
+                  <span />
+                  <ChevronRight aria-hidden="true" className="chev h-[14px] w-[14px] text-ink-3" />
+                </summary>
+                <label className="flex flex-col gap-1 px-3 pb-3 text-meta text-ink-3">
+                  One per line
+                  <textarea rows={2} value={followupsText} onChange={(e) => setFollowupsText(e.target.value)} className="input text-small" />
+                </label>
+              </details>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-line px-6 pb-5 pt-3 lg:px-8">
+              {confirmDelete ? (
+                <>
+                  <span className="mr-auto text-small text-negative">Delete this draft?</span>
+                  <button type="button" onClick={() => setConfirmDelete(false)} className="btn btn-quiet">
+                    Keep it
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void onDeleteDraft(activeDraft.id)} className="btn btn-danger">
+                    Delete draft
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span role="status" className="mr-auto text-small text-ink-3">
+                    {saving ? "Saving" : dirty ? "Unsaved edits" : `Saved ${formatClock(activeDraft.updated_at, false)}, not sent`}
+                  </span>
+                  <button type="button" disabled={busy} onClick={() => setConfirmDelete(true)} className="btn btn-quiet">
+                    Delete
+                  </button>
+                  <button type="button" onClick={() => void handleCopy()} className="btn">
+                    {copied ? "Copied" : "Copy to mail client"}
+                  </button>
+                  <button id="save-draft" type="submit" disabled={busy || saving} className="btn btn-primary">
+                    {saving ? "Saving" : "Save draft"}
+                    <Kbd>S</Kbd>
+                  </button>
+                </>
+              )}
+            </div>
+          </form>
+        )}
+      </section>
+    </div>
   );
 }

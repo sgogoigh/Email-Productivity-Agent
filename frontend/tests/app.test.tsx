@@ -261,7 +261,7 @@ describe("Email Productivity Agent UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Drafts/ }));
     await waitFor(() => {
-      expect(screen.getByText(/Safe Storage Mode/i)).toBeInTheDocument();
+      expect(screen.getByText(/saved, none sent/)).toBeInTheDocument();
       expect(screen.getByDisplayValue("Re: Meeting Request: Q4 Roadmap")).toBeInTheDocument();
     });
 
@@ -278,7 +278,7 @@ describe("Email Productivity Agent UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Open$/i }));
     await waitFor(() => {
-      expect(screen.getByText("Email Agent Copilot")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Agent" })).toBeInTheDocument();
       expect(screen.getByText("Extracted 1 task")).toBeInTheDocument();
     });
 

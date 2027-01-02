@@ -19,16 +19,16 @@ import type { PromptConfig } from "@/types";
 interface PromptBrainPanelProps {
   prompts: PromptConfig[];
   busy: boolean;
-  onSavePrompt: (key: string, template: string, name?: string) => Promise<void>;
+  onSavePrompt: (key: string, template: string, name?: string) => Promise<void | boolean>;
   onCreatePrompt: (payload: {
     key: string;
     name: string;
     description: string;
     template: string;
-  }) => Promise<void>;
-  onDeletePrompt: (key: string) => Promise<void>;
-  onResetPrompts: () => Promise<void>;
-  onProcessInbox: () => Promise<void>;
+  }) => Promise<void | boolean>;
+  onDeletePrompt: (key: string) => Promise<void | boolean>;
+  onResetPrompts: () => Promise<void | boolean>;
+  onProcessInbox: () => Promise<void | boolean>;
 }
 
 function getPromptIcon(key: string) {

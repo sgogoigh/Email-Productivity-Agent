@@ -24,7 +24,7 @@ interface ObservabilityPanelProps {
   conversations: ConversationSummary[];
   logs: LLMExecutionLog[];
   busy: boolean;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<void | boolean>;
   onSelectConversation: (conversationId: string, emailId?: string | null) => void;
 }
 
