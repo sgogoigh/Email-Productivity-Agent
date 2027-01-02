@@ -12,7 +12,7 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
   return (
     <div
       className={`markdown-content break-words leading-[1.65] ${
-        compact ? "text-[13px] text-ink-2" : "text-sm text-ink"
+        compact ? "text-small text-ink-2" : "text-body text-ink"
       }`}
     >
       <ReactMarkdown
@@ -23,17 +23,17 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
         unwrapDisallowed
         components={{
           h1: ({ children }) => (
-            <h1 className="mb-2 mt-3 text-base first:mt-0">
+            <h1 className="mb-2 mt-3 text-read first:mt-0">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mb-1.5 mt-2.5 text-[15px] first:mt-0">
+            <h2 className="mb-2 mt-3 text-body first:mt-0">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mb-1 mt-2 text-sm first:mt-0">
+            <h3 className="mb-1 mt-2 text-body first:mt-0">
               {children}
             </h3>
           ),
@@ -41,12 +41,12 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
             <p className="mb-2 last:mb-0">{children}</p>
           ),
           ul: ({ children }) => (
-            <ul className="mb-2 list-disc space-y-1 pl-[18px] text-ink-2 last:mb-0">{children}</ul>
+            <ul className="mb-2 list-disc space-y-1 pl-5 text-ink-2 last:mb-0">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="mb-2 list-decimal space-y-1 pl-[18px] text-ink-2 last:mb-0">{children}</ol>
+            <ol className="mb-2 list-decimal space-y-1 pl-5 text-ink-2 last:mb-0">{children}</ol>
           ),
-          li: ({ children }) => <li className="">{children}</li>,
+          li: ({ children }) => <li>{children}</li>,
           strong: ({ children }) => (
             <strong className="font-medium text-ink">
               {children}
@@ -56,23 +56,23 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
             <em className="italic">{children}</em>
           ),
           blockquote: ({ children }) => (
-            <blockquote className="my-2 border-l-2 border-teal/50 bg-teal/[0.06] py-1 pl-3 text-ink-2">
+            <blockquote className="my-2 border-l-2 border-line-2 py-1 pl-3 text-ink-2">
               {children}
             </blockquote>
           ),
-          hr: () => <hr className="my-2.5 border-line" />,
+          hr: () => <hr className="my-3 border-line" />,
           a: ({ href, children }) => (
             <a
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-teal underline underline-offset-2 hover:no-underline"
+              className="text-accent-text underline underline-offset-2 hover:no-underline"
             >
               {children}
             </a>
           ),
           pre: ({ children }) => (
-            <pre className="sleek-scroll my-2 overflow-x-auto rounded-xl border border-line bg-field p-3 font-mono text-xs last:mb-0">
+            <pre className="scroll my-2 overflow-x-auto rounded-md border border-line bg-surface-page p-3 font-mono text-meta last:mb-0">
               {children}
             </pre>
           ),
@@ -80,33 +80,33 @@ export function MarkdownContent({ content, compact = false }: MarkdownContentPro
             const rawText = String(children ?? "");
             const isBlock = Boolean(className) || rawText.includes("\n");
             if (isBlock) {
-              return <code className="font-mono text-xs">{children}</code>;
+              return <code className="font-mono text-meta">{children}</code>;
             }
             return (
-              <code className="rounded border border-line bg-glass-2 px-1.5 py-0.5 font-mono text-xs text-teal">
+              <code className="rounded-xs bg-surface-raised px-1 font-mono text-meta text-ink">
                 {children}
               </code>
             );
           },
           table: ({ children }) => (
-            <div className="sleek-scroll my-2 overflow-x-auto rounded-lg border border-line last:mb-0">
-              <table className="w-full border-collapse text-left text-xs">
+            <div className="scroll my-2 overflow-x-auto rounded-md border border-line last:mb-0">
+              <table className="w-full border-collapse text-left text-meta">
                 {children}
               </table>
             </div>
           ),
           thead: ({ children }) => (
-            <thead className="bg-glass-2">
+            <thead className="bg-surface-raised">
               {children}
             </thead>
           ),
           th: ({ children }) => (
-            <th className="border-b border-line-2 px-2.5 py-1.5 font-medium">
+            <th className="border-b border-line-2 px-3 py-1 font-medium">
               {children}
             </th>
           ),
           td: ({ children }) => (
-            <td className="border-b border-line px-2.5 py-1.5 text-ink-2">
+            <td className="border-b border-line px-3 py-1 text-ink-2">
               {children}
             </td>
           ),

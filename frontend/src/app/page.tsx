@@ -8,8 +8,7 @@ import { InboxViewer } from "@/components/InboxViewer";
 import { ObservabilityPanel } from "@/components/ObservabilityPanel";
 import { PromptBrainPanel } from "@/components/PromptBrainPanel";
 import { Sidebar, type ActiveTab } from "@/components/Shell";
-import { Kbd } from "@/components/ui";
-import { matchesCategory, needsReply, rackEntries } from "@/lib/categories";
+import { rackEntries } from "@/lib/categories";
 import { formatMs, plural } from "@/lib/format";
 import { api } from "@/lib/api";
 import type {
@@ -57,6 +56,7 @@ export default function HomePage() {
   const [chatOpen, setChatOpen] = useState(false);
   const [tone, setTone] = useState("polite and professional");
   const closeChatRef = useRef<HTMLButtonElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
 
   // Move focus into the drawer when it opens, so Escape and Tab start there.
   useEffect(() => {
@@ -358,11 +358,9 @@ export default function HomePage() {
 
 
   const selectedEmail = emails.find((e) => e.id === selectedEmailId) ?? null;
-  const sortedCount = emails.filter((e) => Boolean(e.processed_at)).length;
-  const replyCount = emails.filter(needsReply).length;
   const rack = rackEntries(emails);
   const latestModel = execLogs.find((l) => l.model)?.model ?? null;
-  const visibleCount = emails.filter((e) => matchesCategory(e, categoryFilter)).length;
+  const selectedEmailLogs = selectedEmailId ? execLogs.filter((l) => l.email_id === selectedEmailId) : [];
 
   const selectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
@@ -425,34 +423,6 @@ export default function HomePage() {
           </div>
         ) : activeTab === "inbox" ? (
           <>
-            <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3">
-              <h1 className="text-title">Inbox</h1>
-              <p className="text-small text-ink-3">
-                {sortingCount != null
-                  ? `Sorting ${plural(sortingCount, "email")}`
-                  : emails.length === 0
-                  ? "No emails loaded"
-                  : sortedCount === 0
-                    ? `${plural(emails.length, "email")}, none sorted`
-                    : `${plural(visibleCount, "email")} shown, ${replyCount} to reply${lastRun ? `, last sort ${formatMs(lastRun.duration_ms)}` : ""}`}
-              </p>
-              <div className="ml-auto flex gap-2">
-                <button type="button" disabled={busy} onClick={() => void handleLoadMockInbox()} className={emails.length === 0 ? "btn btn-primary" : "btn btn-quiet"}>
-                  Load mock inbox
-                </button>
-                {emails.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleProcessInbox()}
-                    className={sortedCount === 0 ? "btn btn-primary" : "btn btn-quiet"}
-                  >
-                    {sortedCount === 0 ? `Sort ${plural(emails.length, "email")}` : "Re-sort"}
-                    <Kbd>R</Kbd>
-                  </button>
-                )}
-              </div>
-            </div>
             <div className="min-h-0 flex-1">
               <InboxViewer
                 emails={emails}
@@ -461,9 +431,13 @@ export default function HomePage() {
                 categoryFilter={categoryFilter}
                 searchQuery={searchQuery}
                 busy={busy}
+                emailLogs={selectedEmailLogs}
+                lastRun={lastRun}
+                sortingCount={sortingCount}
+                searchRef={searchRef}
                 onSelectEmail={setSelectedEmailId}
-                onCategoryFilterChange={setCategoryFilter}
                 onSearchChange={setSearchQuery}
+                onClearFilter={() => setCategoryFilter("All")}
                 onGenerateReplyDraft={handleGenerateReplyDraft}
                 onUploadJson={handleUploadJson}
                 onOpenChat={() => setChatOpen(true)}
@@ -476,6 +450,8 @@ export default function HomePage() {
                     tone,
                   })
                 }
+                onLoadMockInbox={handleLoadMockInbox}
+                onProcessInbox={handleProcessInbox}
               />
             </div>
             <aside

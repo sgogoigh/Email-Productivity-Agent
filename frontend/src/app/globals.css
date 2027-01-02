@@ -245,18 +245,20 @@ option {
   }
 
   /* Tool-call rows on native <details>. Adapted from agent-elements ToolRowBase and kokonutui TraceLine. */
-  .tool > summary {
+  .tool-line {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr) auto 14px;
     align-items: center;
     gap: var(--space-2);
     min-height: 32px;
     padding: var(--space-1) var(--space-3);
-    list-style: none;
-    cursor: pointer;
     color: var(--ink-2);
     font-size: var(--text-small);
     border-radius: var(--radius-md);
+  }
+  .tool > summary {
+    list-style: none;
+    cursor: pointer;
     transition: background-color var(--dur-micro) var(--ease-out);
   }
   .tool > summary::-webkit-details-marker {
@@ -275,7 +277,7 @@ option {
   .tool[open] > summary .chev {
     transform: rotate(90deg);
   }
-  .tool-flush > summary {
+  .tool-flush .tool-line {
     padding-left: 0;
     padding-right: 0;
   }

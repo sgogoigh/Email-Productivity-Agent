@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Copy, FileEdit, MessageCircle, Search, Upload, X } from "lucide-react";
-import type { EmailDetail, EmailItem } from "@/types";
-import { CategoryBadge } from "./CategoryBadge";
+import { useMemo, useState, type RefObject } from "react";
+import { MessageSquare, Search, Upload, X } from "lucide-react";
+import { matchesCategory, needsReply } from "@/lib/categories";
+import { formatClock, formatCount, formatMs, formatStamp, formatWhen, plural } from "@/lib/format";
+import type { EmailDetail, EmailItem, LLMExecutionLog, ProcessInboxResponse } from "@/types";
+import { categoryTone } from "./CategoryBadge";
 import { MarkdownContent } from "./MarkdownContent";
+import { ToolRow } from "./ToolRow";
+import { EmptyRack, Kbd } from "./ui";
 
 interface InboxViewerProps {
   emails: EmailItem[];
@@ -13,41 +17,234 @@ interface InboxViewerProps {
   categoryFilter: string;
   searchQuery: string;
   busy: boolean;
+  /** LLM calls logged for the selected email (categorize, extract_actions). */
+  emailLogs: LLMExecutionLog[];
+  lastRun: ProcessInboxResponse | null;
+  /** Set while a sort request is in flight. */
+  sortingCount: number | null;
+  searchRef?: RefObject<HTMLInputElement | null>;
   onSelectEmail: (id: string) => void;
-  onCategoryFilterChange: (cat: string) => void;
   onSearchChange: (q: string) => void;
+  onClearFilter: () => void;
   onGenerateReplyDraft: (emailId: string) => Promise<void>;
   onUploadJson: (rawJson: string) => Promise<void>;
   onOpenChat: () => void;
   onAskAgent: (query: string) => Promise<void>;
+  onLoadMockInbox: () => Promise<void>;
+  onProcessInbox: () => Promise<void>;
 }
 
-const AVATAR_TONES = ["#FDA4AF", "#C4B5FD", "#FDE68A", "#99F6E4", "#BAE6FD", "#D9F99D"];
-const DAY_MS = 86_400_000;
+const rowId = (id: string) => `email-row-${id}`;
 
-function formatWhen(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+function ImportForm({ busy, onUploadJson, onDone }: { busy: boolean; onUploadJson: (raw: string) => Promise<void>; onDone: () => void }) {
+  const [text, setText] = useState("");
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    await onUploadJson(text);
+    setText("");
+    onDone();
+  };
+  const pickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) setText(await file.text());
+  };
+  return (
+    <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2 rounded-lg border border-line bg-surface-card p-3">
+      <div className="flex items-center justify-between gap-2 text-meta text-ink-2">
+        <span>Paste a JSON array of emails, or choose a file</span>
+        <label className="cursor-pointer text-accent-text underline underline-offset-2">
+          Choose file
+          <input type="file" accept=".json,application/json" onChange={(e) => void pickFile(e)} className="sr-only" />
+        </label>
+      </div>
+      <textarea
+        rows={4}
+        aria-label="Email JSON"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder='[{"sender":"…","sender_email":"…","subject":"…","body":"…","timestamp":"2026-11-15T12:00:00Z"}]'
+        className="input font-mono text-meta"
+      />
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onDone} className="btn btn-quiet">
+          Cancel
+        </button>
+        <button type="submit" disabled={busy || !text.trim()} className="btn">
+          Import emails
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function RunRow({ emails, lastRun, sortingCount }: { emails: EmailItem[]; lastRun: ProcessInboxResponse | null; sortingCount: number | null }) {
+  const sorted = emails.filter((e) => e.processed_at).length;
+  const failed = emails.filter((e) => e.processing_error);
+  const toReply = emails.filter(needsReply).length;
+
+  let row: React.ReactNode;
+  if (sortingCount != null) {
+    row = <ToolRow status="running" title={`Sorting ${plural(sortingCount, "email")}`} detail=" with your prompts" />;
+  } else if (sorted === 0 && failed.length === 0) {
+    return (
+      <p className="px-4 pb-3 text-small text-ink-3">{plural(emails.length, "email")}, none sorted.</p>
+    );
+  } else {
+    const total = lastRun?.total_requested ?? emails.length;
+    const done = lastRun?.processed_count ?? sorted;
+    const errors = lastRun?.error_count ?? failed.length;
+    row = (
+      <ToolRow
+        status={done === 0 && errors > 0 ? "failed" : "done"}
+        title={`Sorted ${done} of ${total}`}
+        detail={
+          <>
+            , {toReply} to reply
+            {errors > 0 && (
+              <>
+                , <span className="text-negative">{errors} failed</span>
+              </>
+            )}
+          </>
+        }
+        meta={lastRun ? formatMs(lastRun.duration_ms) : undefined}
+      >
+        <ul className="flex flex-col gap-1">
+          {lastRun &&
+            Object.entries(lastRun.prompts_used).map(([key, value]) => (
+              <li key={key} className="flex justify-between gap-3">
+                <span>Prompt {key}</span>
+                <span className="font-mono text-meta text-ink-3">{value}</span>
+              </li>
+            ))}
+          {failed.map((e) => (
+            <li key={e.id} className="text-negative">
+              <span className="font-mono text-meta">{e.id}</span> {e.processing_error}
+            </li>
+          ))}
+          {failed.length === 0 && !lastRun && <li>{plural(sorted, "email")} carry a category from an earlier sort.</li>}
+        </ul>
+      </ToolRow>
+    );
   }
-  const age = now.getTime() - d.getTime();
-  if (age > 0 && age < 6 * DAY_MS) return d.toLocaleDateString(undefined, { weekday: "short" });
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return (
+    <div aria-live="polite" className="mx-4 mb-2 rounded-md border border-line bg-surface-card">
+      {row}
+    </div>
+  );
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
+function AgentBlock({ detail, logs }: { detail: EmailDetail; logs: LLMExecutionLog[] }) {
+  const [showJson, setShowJson] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const catLog = logs.find((l) => l.operation === "categorize");
+  const actLog = logs.find((l) => l.operation === "extract_actions");
+  const sortLogs = logs.filter((l) => l.operation === "categorize" || l.operation === "extract_actions");
+  const tasks = detail.action_items;
 
-function getAvatarTone(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  const copyJson = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(tasks, null, 2));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API may be unavailable outside HTTPS
+    }
+  };
+
+  if (!detail.processed_at && !detail.processing_error) {
+    return (
+      <p className="rounded-lg border border-line bg-surface-page px-4 py-3 text-small text-ink-3">
+        Not sorted yet. Sort the inbox to categorize this email and extract its tasks.
+      </p>
+    );
   }
-  return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+
+  const evidence = (log: LLMExecutionLog | undefined) =>
+    log && (
+      <p className="mt-2 flex flex-wrap gap-x-3 text-meta text-ink-3">
+        <span>
+          Prompt <span className="font-mono">{log.prompt_key} {log.prompt_hash ?? ""}</span>
+        </span>
+        <span className="font-mono">{log.model}</span>
+        <span>
+          <span className="font-mono">{formatCount(log.total_tokens)}</span> tokens
+        </span>
+      </p>
+    );
+
+  return (
+    <div className="rounded-lg border border-line bg-surface-page p-1">
+      {detail.processing_error ? (
+        <ToolRow status="failed" title="Sort failed" detail={`: ${detail.processing_error}. Re-sort to retry.`} meta={catLog ? formatMs(catLog.latency_ms) : undefined} />
+      ) : (
+        <ToolRow
+          status="done"
+          title={`Sorted as ${detail.category ?? "Unprocessed"}`}
+          detail={detail.urgency ? `, urgency ${detail.urgency}` : undefined}
+          meta={catLog ? formatMs(catLog.latency_ms) : undefined}
+        >
+          {detail.category_reason ? <MarkdownContent content={detail.category_reason} compact /> : <p>No reason recorded.</p>}
+          {evidence(catLog)}
+        </ToolRow>
+      )}
+      <ToolRow
+        status="done"
+        title={`Extracted ${plural(tasks.length, "task")}`}
+        meta={actLog ? formatMs(actLog.latency_ms) : undefined}
+        defaultOpen={tasks.length > 0}
+      >
+        {tasks.length === 0 ? (
+          <p>No tasks in this email.</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {tasks.map((item, idx) => (
+              <li key={`${item.task}-${idx}`} className="grid grid-cols-[16px_minmax(0,1fr)_auto] items-baseline gap-2 text-ink">
+                <span aria-hidden="true" className="h-[14px] w-[14px] translate-y-0.5 rounded-xs border-[1.5px] border-edge" />
+                <span>{item.task}</span>
+                <span className="font-mono text-meta text-ink-3">{item.deadline}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-meta text-ink-3">
+          <button type="button" onClick={() => setShowJson((v) => !v)} className="underline underline-offset-2 hover:text-ink">
+            {showJson ? "Hide JSON" : "View JSON"}
+          </button>
+          {tasks.length > 0 && (
+            <button type="button" onClick={() => void copyJson()} className="underline underline-offset-2 hover:text-ink">
+              {copied ? "Copied" : "Copy JSON"}
+            </button>
+          )}
+          {actLog && <span className="font-mono">{actLog.prompt_key} {actLog.prompt_hash}</span>}
+        </div>
+        {showJson && (
+          <pre className="scroll mt-2 max-h-48 overflow-x-auto rounded-md border border-line bg-surface-card p-3 font-mono text-meta text-ink-2">
+            {JSON.stringify(tasks, null, 2)}
+          </pre>
+        )}
+      </ToolRow>
+      {detail.processed_at && (
+        <p className="mx-3 mt-1 flex flex-wrap gap-x-3 border-t border-dashed border-line-2 py-2 text-meta text-ink-3">
+          <span>
+            Sorted <time className="font-mono" dateTime={detail.processed_at}>{formatClock(detail.processed_at)}</time>
+          </span>
+          {sortLogs.length > 0 && (
+            <>
+              <span>
+                <span className="font-mono">{sortLogs.length}</span> {sortLogs.length === 1 ? "call" : "calls"}
+              </span>
+              <span className="font-mono">{formatMs(sortLogs.reduce((a, l) => a + l.latency_ms, 0))}</span>
+              <span>
+                <span className="font-mono">{formatCount(sortLogs.reduce((a, l) => a + l.total_tokens, 0))}</span> tokens
+              </span>
+            </>
+          )}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function InboxViewer({
@@ -57,84 +254,41 @@ export function InboxViewer({
   categoryFilter,
   searchQuery,
   busy,
+  emailLogs,
+  lastRun,
+  sortingCount,
+  searchRef,
   onSelectEmail,
-  onCategoryFilterChange,
   onSearchChange,
+  onClearFilter,
   onGenerateReplyDraft,
   onUploadJson,
   onOpenChat,
   onAskAgent,
+  onLoadMockInbox,
+  onProcessInbox,
 }: InboxViewerProps) {
   const [ask, setAsk] = useState("");
-  const [showUpload, setShowUpload] = useState(false);
-  const [uploadText, setUploadText] = useState("");
-  const [showRawActionJson, setShowRawActionJson] = useState(false);
-  const [copiedJson, setCopiedJson] = useState(false);
-
-  const { categories, categoryCounts } = useMemo(() => {
-    const counts: Record<string, number> = { All: emails.length };
-    const dynamic = new Set<string>(["All"]);
-    let unprocessedCount = 0;
-    for (const email of emails) {
-      if (email.category) {
-        dynamic.add(email.category);
-        counts[email.category] = (counts[email.category] ?? 0) + 1;
-      } else {
-        unprocessedCount += 1;
-      }
-    }
-    if (unprocessedCount > 0) {
-      dynamic.add("Unprocessed");
-      counts.Unprocessed = unprocessedCount;
-    }
-    return { categories: Array.from(dynamic), categoryCounts: counts };
-  }, [emails]);
+  const [showImport, setShowImport] = useState(false);
 
   const filteredEmails = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return emails.filter((email) => {
-      if (categoryFilter !== "All") {
-        if (categoryFilter === "Unprocessed" && email.category !== null) return false;
-        if (
-          categoryFilter !== "Unprocessed" &&
-          (email.category ?? "").toLowerCase() !== categoryFilter.toLowerCase()
-        ) {
-          return false;
-        }
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const hay = `${email.sender} ${email.sender_email} ${email.subject} ${email.body}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      if (!matchesCategory(email, categoryFilter)) return false;
+      if (!q) return true;
+      return `${email.sender} ${email.sender_email} ${email.subject} ${email.body}`.toLowerCase().includes(q);
     });
   }, [emails, categoryFilter, searchQuery]);
 
-  const handleUploadSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!uploadText.trim()) return;
-    await onUploadJson(uploadText);
-    setUploadText("");
-    setShowUpload(false);
-  };
+  const sortedCount = emails.filter((e) => e.processed_at).length;
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    setUploadText(text);
-  };
-
-  const handleCopyActionJson = async () => {
-    if (!selectedDetail) return;
-    try {
-      await navigator.clipboard.writeText(
-        JSON.stringify(selectedDetail.action_items, null, 2),
-      );
-      setCopiedJson(true);
-      setTimeout(() => setCopiedJson(false), 2000);
-    } catch {
-      // Clipboard API may be unavailable in non-HTTPS test environments
+  const moveSelection = (delta: number) => {
+    if (filteredEmails.length === 0) return;
+    const idx = filteredEmails.findIndex((e) => e.id === selectedEmailId);
+    const next = filteredEmails[Math.min(filteredEmails.length - 1, Math.max(0, idx + delta))];
+    if (next) {
+      onSelectEmail(next.id);
+      document.getElementById(rowId(next.id))?.scrollIntoView?.({ block: "nearest" });
     }
   };
 
@@ -149,257 +303,221 @@ export function InboxViewer({
     await onAskAgent(query);
   };
 
-  return (
-    <div className="grid gap-4 lg:h-full lg:grid-cols-[minmax(300px,440px)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
-      {/* Email list */}
-      <section aria-label="Email list" className="glass flex min-h-0 flex-col overflow-hidden p-2">
-        <div className="space-y-2.5 px-3 pb-2.5 pt-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="kicker !font-normal">Inbox &middot; {filteredEmails.length} shown</h2>
-            <button type="button" onClick={() => setShowUpload((prev) => !prev)} className="btn btn-sm">
-              <Upload aria-hidden="true" className="h-3 w-3" />
-              Import JSON
-            </button>
+  if (emails.length === 0) {
+    return (
+      <section aria-label="Email list" className="flex h-full flex-col items-center justify-center gap-6 p-8 text-center">
+        <EmptyRack />
+        <div className="flex max-w-[400px] flex-col gap-2">
+          <h1 className="text-title">Inbox</h1>
+          <p className="text-read text-ink-2">
+            Sort the inbox with your own prompts, then draft replies you approve. Nothing is sent.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={() => void onLoadMockInbox()} className="btn btn-primary">
+            {busy ? "Loading" : "Load mock inbox"}
+          </button>
+          <button type="button" onClick={() => setShowImport((v) => !v)} className="btn btn-quiet">
+            <Upload aria-hidden="true" className="h-4 w-4" />
+            Import JSON
+          </button>
+        </div>
+        {showImport && (
+          <div className="w-full max-w-[480px] text-left">
+            <ImportForm busy={busy} onUploadJson={onUploadJson} onDone={() => setShowImport(false)} />
           </div>
+        )}
+      </section>
+    );
+  }
 
-          {showUpload && (
-            <form onSubmit={(e) => void handleUploadSubmit(e)} className="space-y-2 rounded-2xl border border-line-2 bg-field p-3">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-ink-2">Paste JSON or select a .json file</span>
-                <label className="cursor-pointer text-teal hover:underline">
-                  Choose file
-                  <input type="file" accept=".json,application/json" onChange={(e) => void handleFileChange(e)} className="sr-only" />
-                </label>
-              </div>
-              <textarea
-                rows={4}
-                aria-label="Email JSON"
-                value={uploadText}
-                onChange={(e) => setUploadText(e.target.value)}
-                placeholder='[{"sender":"...","sender_email":"...","subject":"...","body":"...","timestamp":"2026-11-15T12:00:00Z"}]'
-                className="input font-mono !text-xs"
-              />
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setShowUpload(false)} className="btn btn-sm">Cancel</button>
-                <button type="submit" disabled={busy || !uploadText.trim()} className="btn btn-sm btn-primary">Ingest JSON</button>
-              </div>
-            </form>
-          )}
-
+  return (
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[384px_minmax(0,1fr)]">
+      {/* List pane */}
+      <section aria-label="Email list" className="flex min-h-0 flex-col border-line bg-surface-page max-lg:max-h-[55vh] max-lg:border-b lg:border-r">
+        <div className="flex flex-col gap-3 px-4 pb-3 pt-5">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-title">Inbox</h1>
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => setShowImport((v) => !v)} aria-expanded={showImport} className="btn btn-quiet">
+                Import
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onProcessInbox()}
+                className={sortedCount === 0 ? "btn btn-primary" : "btn btn-quiet"}
+              >
+                {sortingCount != null ? "Sorting" : sortedCount === 0 ? `Sort ${plural(emails.length, "email")}` : "Re-sort"}
+                <Kbd>R</Kbd>
+              </button>
+            </div>
+          </div>
+          {showImport && <ImportForm busy={busy} onUploadJson={onUploadJson} onDone={() => setShowImport(false)} />}
           <div className="relative">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-ink-3" />
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2 h-4 w-4 text-ink-3" />
             <input
+              ref={searchRef}
               type="search"
               aria-label="Search inbox"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search sender, subject, or keywords..."
-              className="input !py-1.5 !pl-9 !pr-8 !text-[13px]"
+              placeholder="Search"
+              className="input pl-8 pr-8"
             />
             {searchQuery && (
-              <button type="button" aria-label="Clear search" onClick={() => onSearchChange("")} className="absolute right-2.5 top-2 rounded-full p-0.5 text-ink-3 hover:text-ink">
-                <X className="h-3.5 w-3.5" />
+              <button type="button" aria-label="Clear search" onClick={() => onSearchChange("")} className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-sm text-ink-3 hover:text-ink">
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             )}
           </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {categories.map((cat) => {
-              const active = categoryFilter === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onCategoryFilterChange(cat)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${
-                    active ? "border-line-2 bg-glass-2 text-ink" : "border-line text-ink-2 hover:text-ink"
-                  }`}
-                >
-                  <span>{cat}</span>
-                  <span className={`font-mono ${active ? "text-ink-2" : "text-ink-3"}`}>{categoryCounts[cat] ?? 0}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className={`sleek-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto max-lg:max-h-[560px] ${busy ? "rows-in" : ""}`}>
-          {filteredEmails.length === 0 ? (
-            <div className="px-6 py-14 text-center">
-              <p className="text-ink">{emails.length === 0 ? "Your inbox is empty" : "No matching emails"}</p>
-              <p className="mx-auto mt-1 max-w-[240px] text-[13px] text-ink-3">
-                {emails.length === 0
-                  ? "Click Load mock inbox above or import custom JSON emails."
-                  : "Try clearing the search query or switching the category pill."}
-              </p>
-            </div>
-          ) : (
-            filteredEmails.map((email) => {
-              const selected = email.id === selectedEmailId;
-              const tasks = email.action_items.length;
-              return (
-                <button
-                  key={email.id}
-                  type="button"
-                  aria-current={selected ? "true" : undefined}
-                  onClick={() => onSelectEmail(email.id)}
-                  className={`grid w-full grid-cols-[34px_minmax(0,1fr)_auto] items-start gap-3 rounded-[14px] px-3 py-3 text-left ${
-                    selected
-                      ? "bg-gradient-to-r from-teal/[0.14] to-violet/[0.08] ring-1 ring-inset ring-teal/30"
-                      : "hover:bg-glass"
-                  }`}
-                >
-                  <span aria-hidden="true" style={{ background: getAvatarTone(email.sender_email || email.sender) }} className="grid h-[34px] w-[34px] place-items-center rounded-[11px] text-xs font-medium text-[#0A0F1F]">
-                    {getInitials(email.sender)}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      {!email.is_read && <span title="Unread" className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />}
-                      <span className="truncate text-[13.5px] font-medium">{email.sender}</span>
-                      <CategoryBadge category={email.category} urgency={email.urgency} />
-                    </span>
-                    <span className="mt-0.5 block truncate text-[13px] text-ink-2">{email.subject}</span>
-                  </span>
-                  <span className="flex flex-col items-end gap-1 font-mono text-xs text-ink-3">
-                    <time dateTime={email.timestamp}>{formatWhen(email.timestamp)}</time>
-                    {tasks > 0 && <span className="text-amber">{tasks} task{tasks > 1 ? "s" : ""}</span>}
-                    {email.processing_error && (
-                      <span className="inline-flex items-center gap-1 text-coral">
-                        <AlertTriangle aria-hidden="true" className="h-3 w-3" />
-                        LLM Error
-                      </span>
-                    )}
-                  </span>
-                </button>
-              );
-            })
+          {categoryFilter !== "All" && (
+            <p className="flex items-center justify-between text-meta text-ink-3">
+              <span>
+                {filteredEmails.length} in {categoryFilter}
+              </span>
+              <button type="button" onClick={onClearFilter} className="underline underline-offset-2 hover:text-ink">
+                Show all
+              </button>
+            </p>
           )}
         </div>
+
+        <RunRow emails={emails} lastRun={lastRun} sortingCount={sortingCount} />
+
+        {filteredEmails.length === 0 ? (
+          <p className="px-4 py-8 text-center text-small text-ink-3">No emails match. Clear the search or pick another category.</p>
+        ) : (
+          <ul
+            role="listbox"
+            aria-label="Emails"
+            tabIndex={0}
+            aria-activedescendant={selectedEmailId ? rowId(selectedEmailId) : undefined}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "j") {
+                e.preventDefault();
+                moveSelection(1);
+              } else if (e.key === "ArrowUp" || e.key === "k") {
+                e.preventDefault();
+                moveSelection(-1);
+              }
+            }}
+            className="scroll min-h-0 flex-1 border-t border-line focus-visible:outline-offset-[-2px]"
+          >
+            {filteredEmails.map((email) => {
+              const selected = email.id === selectedEmailId;
+              const tasks = email.action_items.length;
+              const spam = (email.category ?? "").toLowerCase() === "spam";
+              return (
+                <li
+                  key={email.id}
+                  id={rowId(email.id)}
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => onSelectEmail(email.id)}
+                  className={`grid cursor-pointer grid-cols-[8px_minmax(0,1fr)_auto] gap-x-2 gap-y-0.5 border-b border-line py-3 pl-3 pr-4 transition-colors hover:bg-surface-card active:bg-surface-raised ${
+                    selected ? "bg-surface-raised shadow-bar" : ""
+                  }`}
+                >
+                  <span className="self-center">
+                    {!email.is_read && <span className="block h-[6px] w-[6px] rounded-full bg-accent" title="Unread" />}
+                    {!email.is_read && <span className="sr-only">Unread. </span>}
+                  </span>
+                  <span className={`truncate ${!email.is_read ? "font-medium text-ink" : spam ? "text-ink-3" : "text-ink-2"}`}>{email.sender}</span>
+                  <time dateTime={email.timestamp} className="font-mono text-meta text-ink-3">
+                    {formatWhen(email.timestamp)}
+                  </time>
+                  <span className={`col-span-2 col-start-2 truncate text-small ${spam ? "text-ink-3" : "text-ink-2"}`}>{email.subject}</span>
+                  <span className="col-span-2 col-start-2 flex items-baseline gap-2 text-meta text-ink-3">
+                    {email.processing_error ? (
+                      <span className="text-negative">Not sorted: {email.processing_error}</span>
+                    ) : (
+                      <>
+                        <span className={categoryTone(email.category)}>{email.category ?? "Unprocessed"}</span>
+                        {email.urgency === "high" && <span className="text-negative">Urgent</span>}
+                        {tasks > 0 && <span>{plural(tasks, "task")}</span>}
+                      </>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
 
       {/* Reading pane */}
-      <section aria-label="Reading pane" className="glass flex min-h-0 flex-col overflow-hidden">
+      <section aria-label="Reading pane" className="flex min-h-0 flex-col bg-surface-card">
         {!selectedDetail ? (
-          <div className="flex min-h-[420px] flex-1 flex-col items-center justify-center p-10 text-center">
-            <h3 className="text-base">Select an email to inspect</h3>
-            <p className="mt-1.5 max-w-sm text-[13px] text-ink-3">
-              Review multi-message threads, inspect extracted JSON action items, and generate safe
-              auto-reply drafts powered by your Prompt Brain.
-            </p>
-          </div>
+          <p className="m-auto p-8 text-small text-ink-3">Pick an email, or press J.</p>
         ) : (
           <>
-            <div className="sleek-scroll min-h-0 flex-1 space-y-[18px] overflow-y-auto px-5 pb-4 pt-6 md:px-[30px]">
-              <header>
-                <p className="kicker break-words">From {selectedDetail.sender} &middot; to {selectedDetail.recipient}</p>
-                <h2 className="mt-2 text-[26px] !font-normal leading-tight tracking-[-0.02em]">{selectedDetail.subject}</h2>
-                <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-2">
-                  <CategoryBadge category={selectedDetail.category} urgency={selectedDetail.urgency} />
-                  {selectedDetail.urgency && <span>urgency: {selectedDetail.urgency}</span>}
-                  <span className="font-mono text-xs text-ink-3">
-                    {selectedDetail.sender_email} &middot; {new Date(selectedDetail.timestamp).toLocaleString()} &middot; {selectedDetail.id}
-                  </span>
+            <div className="scroll flex min-h-0 flex-1 flex-col gap-5 px-6 pb-4 pt-6 lg:px-10">
+              <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+                <div className="min-w-0 flex-1 basis-[320px]">
+                  <h2 className="max-w-[30ch] text-subject">{selectedDetail.subject}</h2>
+                  <p className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-small text-ink-2">
+                    <span>{selectedDetail.sender}</span>
+                    <span className="text-ink-3">{selectedDetail.sender_email}</span>
+                    <span className="text-ink-3">to {selectedDetail.recipient}</span>
+                    <time dateTime={selectedDetail.timestamp} className="text-ink-3">
+                      {formatStamp(selectedDetail.timestamp)}
+                    </time>
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" disabled={busy} onClick={() => void onAskAgent("Summarize this email")} className="btn btn-quiet">
+                    Summarize
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void onGenerateReplyDraft(selectedDetail.id)} className="btn btn-primary">
+                    Draft reply
+                    <Kbd>D</Kbd>
+                  </button>
                 </div>
               </header>
 
-              {selectedDetail.category_reason && (
-                <div className="rounded-2xl border border-teal/25 bg-gradient-to-br from-teal/10 to-violet/[0.08] px-5 py-4">
-                  <p className="kicker !text-teal">&#10022; Agent brief</p>
-                  <div className="mt-1.5">
-                    <MarkdownContent content={selectedDetail.category_reason} />
-                  </div>
-                </div>
-              )}
+              <AgentBlock key={selectedDetail.id} detail={selectedDetail} logs={emailLogs} />
 
-              {selectedDetail.processing_error && (
-                <div className="flex items-center gap-2 rounded-2xl border border-coral/35 bg-coral/[0.08] px-4 py-3 text-[13px] text-coral">
-                  <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  <span>{selectedDetail.processing_error}</span>
-                </div>
-              )}
-
-              <div>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="kicker !font-normal">{`Extracted ${selectedDetail.action_items.length} ${selectedDetail.action_items.length === 1 ? "task" : "tasks"}`}</h3>
-                  <div className="flex gap-2">
-                    {selectedDetail.action_items.length > 0 && (
-                      <button type="button" onClick={() => void handleCopyActionJson()} className="btn btn-sm">
-                        {copiedJson ? <Check className="h-3 w-3 text-lime" /> : <Copy className="h-3 w-3" />}
-                        {copiedJson ? "Copied" : "Copy JSON"}
-                      </button>
-                    )}
-                    <button type="button" onClick={() => setShowRawActionJson((prev) => !prev)} className="btn btn-sm">
-                      {showRawActionJson ? "Checklist View" : "View JSON"}
-                    </button>
-                  </div>
-                </div>
-                {showRawActionJson ? (
-                  <pre className="sleek-scroll overflow-x-auto rounded-2xl border border-line bg-field p-3.5 font-mono text-xs text-lime">
-                    {JSON.stringify(selectedDetail.action_items, null, 2)}
-                  </pre>
-                ) : selectedDetail.action_items.length === 0 ? (
-                  <p className="text-[13px] text-ink-3">
-                    {selectedDetail.processed_at
-                      ? "No actionable tasks extracted for this email."
-                      : "Run Process inbox to extract action items using your Action Item Prompt."}
-                  </p>
-                ) : (
-                  <ul className="grid gap-3 xl:grid-cols-2">
-                    {selectedDetail.action_items.map((item, idx) => (
-                      <li key={`${item.task}-${idx}`} className="flex gap-3 rounded-[14px] border border-line bg-glass px-4 py-3">
-                        <span aria-hidden="true" className="mt-0.5 h-[18px] w-[18px] shrink-0 rounded-md border-[1.5px] border-lime" />
-                        <span className="min-w-0">
-                          <span className="block text-[13.5px] font-medium">{item.task}</span>
-                          <span className="block font-mono text-xs text-ink-3">due {item.deadline}</span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div className="whitespace-pre-wrap break-words text-sm leading-7 text-ink-2">{selectedDetail.body}</div>
+              <div className="max-w-[68ch] whitespace-pre-wrap break-words text-read text-ink">{selectedDetail.body}</div>
 
               {selectedDetail.thread_emails.length > 1 && (
-                <div>
-                  <h3 className="kicker mb-2 !font-normal">Conversation Thread ({selectedDetail.thread_emails.length} messages)</h3>
-                  <ol className="space-y-2 border-l border-line-2 pl-3">
+                <section aria-label="Thread" className="max-w-[68ch]">
+                  <h3 className="mb-2 text-small text-ink-2">Thread, {plural(selectedDetail.thread_emails.length, "message")}</h3>
+                  <ol className="flex flex-col border-l border-line-2">
                     {selectedDetail.thread_emails.map((msg) => (
-                      <li key={msg.id} className={`rounded-[14px] border p-3 text-[13px] ${msg.id === selectedDetail.id ? "border-teal/30 bg-teal/[0.06]" : "border-line bg-glass"}`}>
-                        <div className="flex flex-wrap justify-between gap-2">
-                          <span className="font-medium">
-                            {msg.sender}
-                            {msg.id === selectedDetail.id && <span className="ml-2 font-mono text-xs text-teal">selected</span>}
-                          </span>
-                          <span className="font-mono text-xs text-ink-3">{new Date(msg.timestamp).toLocaleString()}</span>
-                        </div>
-                        <p className="mt-1.5 whitespace-pre-wrap text-ink-2">{msg.body}</p>
+                      <li key={msg.id} className={`py-2 pl-4 text-small ${msg.id === selectedDetail.id ? "shadow-bar" : ""}`}>
+                        <p className="flex flex-wrap justify-between gap-2">
+                          <span className="text-ink">{msg.sender}</span>
+                          <time dateTime={msg.timestamp} className="font-mono text-meta text-ink-3">
+                            {formatStamp(msg.timestamp)}
+                          </time>
+                        </p>
+                        {msg.id !== selectedDetail.id && <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-ink-2">{msg.body}</p>}
                       </li>
                     ))}
                   </ol>
-                </div>
+                </section>
               )}
             </div>
 
-            {/* Pinned ask bar */}
-            <form onSubmit={(e) => void submitAsk(e)} className="mx-3 mb-3 flex shrink-0 flex-wrap items-center gap-2 rounded-2xl border border-line-2 bg-field p-2 md:mx-[30px] md:mb-[26px]">
+            <form
+              onSubmit={(e) => void submitAsk(e)}
+              className="mx-6 mb-6 flex shrink-0 items-center gap-2 rounded-lg border border-edge bg-surface-page py-1 pl-3 pr-1 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus lg:mx-10"
+            >
               <input
                 type="text"
                 aria-label="Ask the agent about this email"
                 value={ask}
                 onChange={(e) => setAsk(e.target.value)}
-                placeholder="Ask the agent about this email…"
-                className="min-w-[160px] flex-1 rounded-lg bg-transparent px-2.5 py-1.5 text-sm"
+                placeholder="Ask about this email"
+                className="h-8 min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-3"
               />
-              <button type="button" onClick={onOpenChat} aria-label="Open agent chat" title="Open agent chat" className="btn !h-[38px] !px-3">
-                <MessageCircle className="h-4 w-4" />
+              <button type="button" onClick={onOpenChat} aria-label="Open agent chat" title="Open agent chat" className="btn btn-quiet btn-icon">
+                <MessageSquare aria-hidden="true" className="h-4 w-4" />
               </button>
-              <button type="button" disabled={busy} onClick={() => void onGenerateReplyDraft(selectedDetail.id)} className="btn !h-[38px]">
-                <FileEdit aria-hidden="true" className="h-4 w-4" />
-                Generate Reply Draft
+              <button type="submit" disabled={busy} className="btn">
+                Ask
               </button>
-              <button type="submit" disabled={busy} className="btn btn-primary !h-[38px]">Ask</button>
             </form>
           </>
         )}

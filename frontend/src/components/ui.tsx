@@ -34,3 +34,20 @@ export function Mark({ className = "" }: { className?: string }) {
     </span>
   );
 }
+
+/** The empty pigeonhole rack, drawn in hairline strokes (plan §5, empty state). */
+export function EmptyRack({ className = "" }: { className?: string }) {
+  const cells = [0, 1, 2].flatMap((col) => [0, 1].map((row) => ({ x: 8 + col * 44, y: 8 + row * 36 })));
+  return (
+    <svg aria-hidden="true" viewBox="0 0 148 96" className={`h-24 w-36 text-edge ${className}`} fill="none" stroke="currentColor" strokeWidth="1">
+      <rect x="2.5" y="2.5" width="143" height="83" rx="4" />
+      {cells.map(({ x, y }) => (
+        <g key={`${x}-${y}`}>
+          <rect x={x + 0.5} y={y + 0.5} width="39" height="31" rx="2" />
+          <line x1={x + 12} x2={x + 28} y1={y + 26} y2={y + 26} strokeLinecap="round" />
+        </g>
+      ))}
+      <line x1="10" x2="138" y1="92.5" y2="92.5" strokeLinecap="round" />
+    </svg>
+  );
+}

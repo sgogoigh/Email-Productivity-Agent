@@ -19,8 +19,6 @@ const PENDING = new Set<string>([
   "src/app/page.tsx",
   "src/components/DraftsStudio.tsx",
   "src/components/EmailAgentChat.tsx",
-  "src/components/InboxViewer.tsx",
-  "src/components/MarkdownContent.tsx",
   "src/components/ObservabilityPanel.tsx",
   "src/components/PromptBrainPanel.tsx",
 ]);
