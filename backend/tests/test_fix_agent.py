@@ -15,7 +15,7 @@ from app.config import Settings
 from app.main import create_app
 from app.services.email_agent import CUSTOM_RULES_HEADER
 
-VIP_RULE = "Emails from maya.lin@acme-corp.io categorized as VIP."
+VIP_RULE = "Emails from maya.lin@fernhill.example categorized as VIP."
 
 
 def _settings(tmp_path: Path, **overrides: Any) -> Settings:

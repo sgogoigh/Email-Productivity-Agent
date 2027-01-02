@@ -93,7 +93,7 @@ class PromptAwareMockEngine:
         text = f"{email.subject}\n{email.body}\n{email.sender}\n{email.sender_email}".lower()
 
         # Check explicit sender/domain/keyword override rules authored in the prompt
-        # Example: "Emails from maya.lin@acme-corp.io must be categorized as VIP"
+        # Example: "Emails from maya.lin@fernhill.example must be categorized as VIP"
         rule_matches = re.findall(
             r"from\s+([^\s,;]+)\s+(?:as|into|to|marked|categorized\s+as)\s+([A-Za-z0-9_-]+)",
             prompt_template,

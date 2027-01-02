@@ -19,7 +19,7 @@ class EmailInput(BaseModel):
     thread_id: Optional[str] = None
     sender: str
     sender_email: str
-    recipient: str = "user@acme-corp.io"
+    recipient: str = "user@fernhill.example"
     subject: str
     body: str
     timestamp: str

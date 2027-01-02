@@ -85,7 +85,7 @@ def test_prompt_edits_change_agent_behavior(client: TestClient) -> None:
     # Update categorization prompt to add Meeting category and sender rule for Maya -> VIP
     new_cat_prompt = (
         "Categorize emails into: Important, Newsletter, Spam, To-Do, Meeting, VIP.\n"
-        "Emails from maya.lin@acme-corp.io categorized as VIP."
+        "Emails from maya.lin@fernhill.example categorized as VIP."
     )
     upd = client.put("/api/prompts/categorization", json={"template": new_cat_prompt})
     assert upd.status_code == 200
