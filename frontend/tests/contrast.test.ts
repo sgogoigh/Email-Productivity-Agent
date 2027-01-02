@@ -1,4 +1,4 @@
-// WCAG AA: text tokens on glass, over the darkest and lightest aurora behind it.
+// WCAG ratios computed from the token file itself (plan §4 and §9).
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,20 +8,15 @@ const css = readFileSync(path.resolve(__dirname, "../src/app/globals.css"), "utf
 
 const block = (selector: string) => {
   const start = css.indexOf(`${selector} {`);
+  if (start < 0) throw new Error(`missing ${selector} block`);
   return css.slice(start, css.indexOf("\n}", start));
 };
-const channels = (b: string, name: string): RGB => {
-  const m = b.match(new RegExp(`--${name}: (\\d+) (\\d+) (\\d+);`));
+const hex = (b: string, name: string): RGB => {
+  const m = b.match(new RegExp(`--${name}: #([0-9a-f]{6});`, "i"));
   if (!m) throw new Error(`missing --${name}`);
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
-const rgba = (b: string, name: string): [RGB, number] => {
-  const m = b.match(new RegExp(`--${name}: rgba\\((\\d+), (\\d+), (\\d+), ([\\d.]+)\\);`));
-  if (!m) throw new Error(`missing --${name}`);
-  return [[Number(m[1]), Number(m[2]), Number(m[3])], Number(m[4])];
-};
-const over = ([top, a]: [RGB, number], base: RGB): RGB =>
-  top.map((c, i) => c * a + base[i] * (1 - a)) as RGB;
 const lum = (rgb: RGB) => {
   const [r, g, b] = rgb.map((c) => {
     const s = c / 255;
@@ -34,49 +29,45 @@ const ratio = (a: RGB, b: RGB) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-// Peak colours of the two SVGs (band colour at its opacity over the sky).
-const BACKDROPS: Record<string, RGB[]> = {
-  "html.dark": [
-    [5, 7, 14],
-    over([[20, 184, 166], 0.55], [10, 15, 31]),
-    over([[124, 58, 237], 0.55], [10, 15, 31]),
-    over([[244, 63, 94], 0.22], [5, 7, 14]),
-  ],
-  ":root": [
-    [244, 246, 253],
-    over([[20, 184, 166], 0.55 * 0.35], [244, 246, 253]),
-    over([[124, 58, 237], 0.55 * 0.35], [244, 246, 253]),
-    over([[244, 63, 94], 0.22 * 0.35], [231, 236, 247]),
-  ],
-};
+const SURFACES = ["surface-deep", "surface-page", "surface-card", "surface-raised"];
+const MODES = { dark: block(":root"), light: block('[data-theme="light"]') };
 
-describe("contrast helpers", () => {
-  it("match the WCAG reference values", () => {
+describe("contrast math", () => {
+  it("matches known WCAG values", () => {
     expect(ratio([0, 0, 0], [255, 255, 255])).toBeCloseTo(21, 1);
-    expect(ratio([119, 119, 119], [255, 255, 255])).toBeCloseTo(4.48, 1);
+    expect(ratio([118, 118, 118], [255, 255, 255])).toBeCloseTo(4.54, 1);
   });
 });
 
-describe.each([
-  ["dark", "html.dark"],
-  ["light", ":root"],
-])("%s theme contrast", (_name, selector) => {
-  const theme = block(selector);
-  const surfaces = BACKDROPS[selector].map((aurora) => {
-    const scrimmed = over(rgba(theme, "scrim"), aurora);
-    return over(rgba(theme, "glass"), over(rgba(theme, "panel"), scrimmed));
+describe.each(Object.entries(MODES))("%s mode", (_mode, b) => {
+  it.each(["ink", "ink-2", "ink-3"])("%s clears 4.5:1 on every surface", (ink) => {
+    for (const s of SURFACES) expect(ratio(hex(b, ink), hex(b, s))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(["text", "text-2", "text-3", "teal", "violet", "coral", "amber", "sky", "lime"])(
-    "--%s is at least 4.5:1 on glass",
-    (token) => {
-      const worst = Math.min(...surfaces.map((s) => ratio(channels(theme, token), s)));
-      expect(worst).toBeGreaterThanOrEqual(4.5);
-    },
-  );
+  it("accent ink on the accent fill clears 4.5:1", () => {
+    expect(ratio(hex(b, "accent-ink"), hex(b, "accent"))).toBeGreaterThanOrEqual(4.5);
+  });
 
-  it("keeps the primary button label readable at both gradient ends", () => {
-    expect(ratio([4, 19, 26], [94, 234, 212])).toBeGreaterThanOrEqual(4.5);
-    expect(ratio([4, 19, 26], [167, 139, 250])).toBeGreaterThanOrEqual(4.5);
+  it("accent as text clears 4.5:1 on page, card and raised", () => {
+    for (const s of ["surface-page", "surface-card", "surface-raised"]) {
+      expect(ratio(hex(b, "accent-text"), hex(b, s))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("focus ring and field edge clear 3:1 where they sit", () => {
+    for (const s of ["surface-page", "surface-card", "surface-raised"]) {
+      expect(ratio(hex(b, "focus"), hex(b, s))).toBeGreaterThanOrEqual(3);
+    }
+    for (const s of ["surface-page", "surface-card"]) {
+      expect(ratio(hex(b, "edge"), hex(b, s))).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("positive and negative text clear 4.5:1 on page and card", () => {
+    for (const tone of ["positive", "negative"]) {
+      for (const s of ["surface-page", "surface-card"]) {
+        expect(ratio(hex(b, tone), hex(b, s))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });

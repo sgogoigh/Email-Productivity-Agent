@@ -1,35 +1,44 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono, Newsreader } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 
-const geist = Geist({ subsets: ["latin"], weight: ["300", "400", "500"], variable: "--font-geist" });
-const geistMono = Geist_Mono({ subsets: ["latin"], weight: ["400"], variable: "--font-geist-mono" });
-const newsreader = Newsreader({
+const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
-  weight: ["400"],
-  style: ["italic"],
-  variable: "--font-newsreader",
+  weight: ["400", "500"],
+  display: "swap",
+  variable: "--font-plex-sans",
+});
+const plexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  display: "swap",
+  variable: "--font-plex-mono",
 });
 
 export const metadata: Metadata = {
   title: "Email Productivity Agent",
   description:
-    "Prompt-driven intelligent Email Productivity Agent for categorization, action extraction, chat Q&A, and safe draft generation.",
+    "Sort an inbox with your own prompts, summarize threads and draft replies you review before they are saved. Nothing is ever sent.",
 };
 
-const THEME_INIT_SCRIPT = `
-(function () {
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0e1116" },
+    { media: "(prefers-color-scheme: light)", color: "#f3f5f7" },
+  ],
+};
+
+// Runs before paint. Dark is the default; a stored "light" choice wins. Sets both data-theme
+// (tokens) and the `dark` class (Tailwind dark: and existing tests).
+const THEME_INIT_SCRIPT = `(function () {
   try {
     var stored = window.localStorage.getItem("theme");
-    var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-    if (stored === "dark" || (!stored && prefersDark)) {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+    var theme = stored === "light" ? "light" : "dark";
+    var root = document.documentElement;
+    root.setAttribute("data-theme", theme);
+    root.classList.toggle("dark", theme === "dark");
   } catch (e) {}
-})();
-`;
+})();`;
 
 export default function RootLayout({
   children,
@@ -37,15 +46,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${geist.variable} ${geistMono.variable} ${newsreader.variable}`}
-      suppressHydrationWarning
-    >
+    <html lang="en" data-theme="dark" className={`dark ${plexSans.variable} ${plexMono.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen font-sans antialiased">{children}</body>
     </html>
   );
 }

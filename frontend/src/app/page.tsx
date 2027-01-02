@@ -78,6 +78,7 @@ export default function HomePage() {
     const next: "light" | "dark" = theme === "dark" ? "light" : "dark";
     setTheme(next);
     document.documentElement.classList.toggle("dark", next === "dark");
+    document.documentElement.setAttribute("data-theme", next);
     try {
       window.localStorage.setItem("theme", next);
     } catch {

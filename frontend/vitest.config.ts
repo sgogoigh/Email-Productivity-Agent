@@ -8,6 +8,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     globals: true,
+    // Full-page renders take 3-5 s on slow machines; the default 5 s timeout made them flaky.
+    testTimeout: 20000,
   },
   resolve: {
     alias: {
