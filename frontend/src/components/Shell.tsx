@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Activity, Inbox, Menu, Moon, PenLine, SlidersHorizontal, Sun, X } from "lucide-react";
 import type { RackEntry } from "@/lib/categories";
@@ -124,6 +125,11 @@ function SidebarBody({
             </button>
           </p>
         )}
+        <p>
+          <Link href="/about" className="underline underline-offset-2 hover:text-ink">
+            About this app
+          </Link>
+        </p>
         <p className="flex items-center justify-between gap-2">
           <span>Theme</span>
           <button type="button" aria-label={themeLabel} title={themeLabel} onClick={onToggleTheme} className="btn btn-quiet btn-icon">

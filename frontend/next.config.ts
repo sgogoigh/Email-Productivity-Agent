@@ -29,6 +29,9 @@ const csp = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  compress: true,
+  // One URL per page: no trailing-slash duplicates splitting the canonical.
+  trailingSlash: false,
   async headers() {
     return [
       {

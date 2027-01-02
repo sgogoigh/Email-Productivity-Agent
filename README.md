@@ -12,6 +12,7 @@ An intelligent, **prompt-driven Email Productivity Agent** with independent **Fa
 - **Live Production Deployment Plan:** [docs/DEPLOYMENT_PLAN.md](docs/DEPLOYMENT_PLAN.md)
 - **Backend Architecture & API Spec:** [backend/docs/BACKEND_DESIGN.md](backend/docs/BACKEND_DESIGN.md)
 - **Frontend UI & State Spec:** [frontend/docs/FRONTEND_DESIGN.md](frontend/docs/FRONTEND_DESIGN.md)
+- **Search & Agent Discovery:** [docs/SEO_AND_AGENT_SEARCH.md](docs/SEO_AND_AGENT_SEARCH.md) (`/about`, `/llms.txt`, `/llms-full.txt`, `/.well-known/agent.json`, JSON-LD, robots, sitemap, `Accept: text/markdown` on `/`)
 
 ```text
 Email-Productivity-Agent/
@@ -87,6 +88,7 @@ Ensure `frontend/.env.local` points to your backend URL:
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 # NEXT_PUBLIC_API_AUTH_TOKEN=   # only if the backend sets API_AUTH_TOKEN; inlined into the public bundle, not a secret
+# NEXT_PUBLIC_SITE_URL=https://email-agent.sunnygogoi.in   # canonical origin for SEO (the default); set it when the deploy URL differs
 ```
 
 ---
