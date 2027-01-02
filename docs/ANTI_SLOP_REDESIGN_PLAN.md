@@ -239,6 +239,20 @@ Retire (listed for the user to approve, not deleted by this plan):
 - **Render.** Before and after PNGs at 1440×900 and 390×844, dark and light, for all four views. Captured from `next start` into a scratch folder (not the repo), then compared against the mockup. Amber coverage is measured at 5% or less per render.
 - **Swap test.** Replace the name and the mark with a competitor's. If the screen still reads as theirs, the world is not doing its job. Today's mockup passes on the rack, the franking line and the "none sent" receipts.
 
+### Result (implementation, phases 1 to 6)
+
+- **Sloplint** `frontend/src --scope app`: 29 FAIL, 16 REFLEX, 9 WARN before; **0 FAIL, 0 REFLEX, 2 WARN** after. The two WARNs are kept on purpose:
+  - Gate 49, "Re-sort inbox with these prompts" without nowrap (`PromptBrainPanel.tsx`). The button has `whitespace-nowrap`, and every `.btn` sets `white-space: nowrap` in `globals.css`; the gate does not read either.
+  - Gate 70, "Sorted X of Y" with no request behind it (`InboxViewer.tsx`). The figures come from the `processInbox` response and from each email's `processed_at`, and the row only says "Sorted" after that response arrives.
+- **Tests**: 14 vitest files, 84 tests (61 before), plus `tsc --noEmit`, `next lint` and `next build`, all green. The design guard scans all of `src/` (its rollout exclusion list is gone).
+- **Renders**: 7 scenes in dark and light at 1440×900, plus reading, drafts and drawer at 390×844, captured from `next start` with mocked API responses into `docs/mockups/anti-slop/implemented/`.
+- **Deviations from this plan**:
+  - Sort progress is not streamed. The backend has one blocking `processInbox` call, so the run row shows "Sorting N emails" and then the result.
+  - CSP keeps `'unsafe-inline'` in `script-src`. The app router inlines its bootstrap scripts, and a static build has no nonce middleware, so a hash for the theme script alone is not enough.
+  - The OG image is a static `opengraph-image.png` rendered from the tokens, not `next/og`, so no colour literals live in `src/`.
+  - Below 1024px the reading pane stacks under the list (2:3 split) instead of becoming a route; the drawer is a full-width sheet. The route version stays P2.
+  - Retired files are unreferenced but not deleted (see `ANTI_SLOP_RETIRE.md`). `StatsRow.tsx` is an empty stub until then.
+
 ## 10. Beyond the 20 rules (deployment readiness, by priority)
 
 1. **P0, honest states.** Stream sort progress. Add disabled and pending states on every mutating button. Never show "Saved" before the response arrives. Add `error.tsx` and `not-found.tsx` in the same visual language.
