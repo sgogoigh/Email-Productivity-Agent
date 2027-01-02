@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email Productivity Agent: sorting room mockup</title>
+<meta name="description" content="Static mockup of the inbox, drafts and observability screens in the Obsidian Instrument redesign.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Hallmark · checked: 2027-01-02 · genre: app (inferred) · shape: app screen · posture: restrained
+ * theme: custom (Obsidian Instrument, night-shift sorting room) · modes: dark default, light tokens below
+ * built: the project · redesign: full · v2.0.0 */
+
+:root {
+  color-scheme: dark;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --surface-deep: #090b0e;
+  --surface-page: #0e1116;
+  --surface-card: #141920;
+  --surface-raised: #1d242e;
+
+  --ink-primary: #eceff4;
+  --ink-secondary: #9aa3b2;
+  --ink-muted: #8690a2;
+  --edge: #646e7f;
+  --hairline: rgba(236, 239, 244, 0.08);
+  --hairline-strong: rgba(236, 239, 244, 0.14);
+
+  --accent: #e5a93b;
+  --accent-hover: #f0b74d;
+  --accent-ink: #111315;
+  --accent-text: #e5a93b;
+  --focus: #e5a93b;
+
+  --positive: #4cc38a;
+  --negative: #ef6b6e;
+  --diff-add: rgba(76, 195, 138, 0.1);
+  --diff-remove: rgba(239, 107, 110, 0.1);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 120ms;
+  --dur-short: 200ms;
+
+  --text-meta: 12px;
+  --text-small: 13px;
+  --text-body: 14px;
+  --text-read: 15px;
+  --text-title: 20px;
+  --text-subject: 24px;
+  --text-figure: 32px;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --surface-deep: #e9edf1;
+  --surface-page: #f3f5f7;
+  --surface-card: #fcfdfe;
+  --surface-raised: #e7ebf0;
+  --ink-primary: #101419;
+  --ink-secondary: #495260;
+  --ink-muted: #5f6979;
+  --edge: #7f8896;
+  --hairline: rgba(16, 20, 25, 0.09);
+  --hairline-strong: rgba(16, 20, 25, 0.16);
+  --accent-text: #8a5a0c;
+  --focus: #8a5a0c;
+  --positive: #16794c;
+  --negative: #b42a23;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  overflow-x: clip;
+  background: var(--surface-deep);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+}
+
+h1, h2, h3 { margin: 0; font-weight: 500; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+
+.num, time, td { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); font-size: var(--text-meta); }
+
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.doc-note {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-8);
+  color: var(--ink-secondary);
+  font-size: var(--text-small);
+}
+
+.screen {
+  width: 1440px;
+  height: 900px;
+  margin: 0 auto var(--space-12);
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  background: var(--surface-page);
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  overflow: hidden;
+}
+
+/* Sidebar */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding: var(--space-5) var(--space-3);
+  background: var(--surface-deep);
+  border-right: 1px solid var(--hairline);
+}
+.brand { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-2); }
+.mark {
+  display: grid;
+  grid-template-columns: repeat(3, 6px);
+  grid-template-rows: repeat(2, 6px);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-xs);
+}
+.mark span { border: 1px solid var(--edge); border-radius: 1px; }
+.mark span.on { background: var(--accent); border-color: var(--accent); }
+.wordmark { font-size: var(--text-body); font-weight: 500; line-height: 1.2; }
+
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  height: 34px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+.nav-item:hover { background: var(--surface-card); color: var(--ink-primary); }
+.nav-item:active { background: var(--surface-raised); }
+.nav-item[aria-current="page"] {
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+  box-shadow: inset 2px 0 0 var(--accent-text);
+}
+.nav-item .count { color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--text-meta); }
+
+.rack { display: flex; flex-direction: column; gap: 2px; padding-left: var(--space-6); }
+.rack-label { padding: 0 var(--space-2) var(--space-1); color: var(--ink-muted); font-size: var(--text-meta); }
+.rack-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--ink-secondary);
+  font-size: var(--text-small);
+}
+.rack-item .count { margin-left: auto; color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--text-meta); }
+.rack-item.active { color: var(--ink-primary); }
+.rack-item.active .count { color: var(--ink-secondary); }
+
+.side-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) 0;
+  border-top: 1px solid var(--hairline);
+  color: var(--ink-muted);
+  font-size: var(--text-meta);
+}
+.side-foot .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+
+.icon { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon-sm { width: 14px; height: 14px; }
+
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+  font-size: var(--text-small);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+.btn:hover { background: var(--surface-card); }
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-primary { border-color: transparent; background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-quiet { border-color: transparent; background: transparent; color: var(--ink-secondary); }
+.btn-quiet:hover { background: var(--surface-raised); color: var(--ink-primary); }
+.btn-icon { width: 32px; padding: 0; }
+.kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-xs);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.btn-primary .kbd { border-color: var(--accent-ink); color: var(--accent-ink); }
+
+.input {
+  height: 32px;
+  width: 100%;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-md);
+  background: var(--surface-page);
+  color: var(--ink-primary);
+  outline: 2px solid transparent;
+  outline-offset: -3px;
+}
+.input::placeholder { color: var(--ink-muted); }
+.input:focus-visible { outline-color: var(--focus); }
+.search { position: relative; }
+.search .icon { position: absolute; left: var(--space-3); top: var(--space-2); color: var(--ink-muted); }
+.search .input { padding-left: var(--space-8); }
+
+/* Inbox */
+.main { display: grid; min-width: 0; min-height: 0; }
+.inbox { grid-template-columns: 384px minmax(0, 1fr); }
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.list-pane { border-right: 1px solid var(--hairline); background: var(--surface-page); }
+.pane-head { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) var(--space-4) var(--space-3); }
+.title-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.title { font-size: var(--text-title); line-height: 1.2; letter-spacing: -0.01em; }
+.meta { color: var(--ink-muted); font-size: var(--text-meta); }
+
+/* Tool rows (adapted from agent-elements ToolRowBase and kokonutui TraceLine) */
+.run { margin: 0 var(--space-4) var(--space-2); border: 1px solid var(--hairline); border-radius: var(--radius-md); background: var(--surface-card); }
+.tool { border-radius: var(--radius-md); }
+.tool > summary {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  list-style: none;
+  cursor: pointer;
+  color: var(--ink-secondary);
+  font-size: var(--text-small);
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+.tool > summary::-webkit-details-marker { display: none; }
+.tool > summary:hover { background: var(--surface-raised); }
+.tool > summary:active { background: var(--surface-card); }
+.tool > summary .what { color: var(--ink-primary); }
+.tool > summary .line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool > summary .chev { color: var(--ink-muted); transition: transform var(--dur-short) var(--ease-out); }
+.tool[open] > summary .chev { transform: rotate(90deg); }
+.tool .ok { color: var(--ink-muted); }
+.tool .fail { color: var(--negative); }
+.tool-body { padding: var(--space-1) var(--space-3) var(--space-3) var(--space-8); color: var(--ink-secondary); font-size: var(--text-small); }
+
+.rows { flex: 1; min-height: 0; overflow: hidden; }
+.mail {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  row-gap: 2px;
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+  color: var(--ink-secondary);
+}
+.mail .unread { grid-row: 1; align-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--ink-primary); }
+.mail .from { grid-column: 2; color: var(--ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail.is-unread .from { color: var(--ink-primary); font-weight: 500; }
+.mail time { grid-column: 3; color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--text-meta); }
+.mail .subject { grid-column: 2 / 4; color: var(--ink-secondary); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mail .tags { grid-column: 2 / 4; display: flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); font-size: var(--text-meta); }
+.mail .urgent { color: var(--negative); }
+.mail.is-selected { background: var(--surface-raised); box-shadow: inset 2px 0 0 var(--accent-text); }
+.mail.is-spam .from, .mail.is-spam .subject { color: var(--ink-muted); }
+
+.read-pane { background: var(--surface-card); }
+.read-scroll { flex: 1; min-height: 0; overflow: hidden; padding: var(--space-6) var(--space-10) var(--space-4); display: flex; flex-direction: column; gap: var(--space-5); }
+.read-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6); }
+.subject-h { font-size: var(--text-subject); line-height: 1.2; letter-spacing: -0.01em; max-width: 30ch; }
+.byline { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: var(--space-2); color: var(--ink-secondary); font-size: var(--text-small); }
+.byline .addr { color: var(--ink-muted); }
+.head-actions { display: flex; gap: var(--space-2); flex-shrink: 0; }
+
+.agent-block { border: 1px solid var(--hairline); border-radius: var(--radius-lg); padding: var(--space-1); background: var(--surface-page); }
+.agent-block .tool > summary { border-radius: var(--radius-md); }
+.frank {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px dashed var(--hairline-strong);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-meta);
+}
+.tasks { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-1); }
+.task { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--space-2); align-items: baseline; color: var(--ink-primary); }
+.check { width: 14px; height: 14px; border: 1.5px solid var(--edge); border-radius: var(--radius-xs); transform: translateY(2px); }
+.task .due { color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--text-meta); }
+.raw { margin-top: var(--space-2); color: var(--ink-muted); font-size: var(--text-meta); }
+
+.body-text { max-width: 68ch; color: var(--ink-primary); font-size: var(--text-read); line-height: 1.65; display: flex; flex-direction: column; gap: var(--space-3); }
+
+.askbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 var(--space-10) var(--space-6);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-lg);
+  background: var(--surface-page);
+}
+.askbar .bare { flex: 1; height: 32px; border: 0; background: transparent; outline: none; }
+.askbar .bare::placeholder { color: var(--ink-muted); }
+
+/* Drafts */
+.drafts { grid-template-columns: 256px minmax(0, 1fr) 400px; }
+.draft-list { border-right: 1px solid var(--hairline); }
+.draft-item { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--hairline); color: var(--ink-secondary); font-size: var(--text-small); }
+.draft-item .s { color: var(--ink-primary); font-size: var(--text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-item .m { display: flex; justify-content: space-between; color: var(--ink-muted); font-size: var(--text-meta); }
+.draft-item.is-selected { background: var(--surface-raised); box-shadow: inset 2px 0 0 var(--accent-text); }
+
+.editor { background: var(--surface-card); }
+.editor-scroll { flex: 1; min-height: 0; overflow: hidden; padding: var(--space-6) var(--space-8) var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+.fields { display: flex; flex-direction: column; }
+.field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; min-height: 36px; border-bottom: 1px solid var(--hairline); font-size: var(--text-small); }
+.field .k { color: var(--ink-muted); }
+.draft-body { color: var(--ink-primary); font-size: var(--text-read); line-height: 1.65; display: flex; flex-direction: column; gap: var(--space-3); max-width: 64ch; }
+.diff { border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface-page); }
+.diff > summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); list-style: none; cursor: pointer; font-size: var(--text-small); color: var(--ink-secondary); }
+.diff > summary::-webkit-details-marker { display: none; }
+.diff .plus { color: var(--positive); }
+.diff .minus { color: var(--negative); }
+.diff-lines { margin: 0 var(--space-1) var(--space-1); border-radius: var(--radius-md); overflow: hidden; font-size: var(--text-small); line-height: 1.6; }
+.diff-lines div span:first-child { font-family: var(--font-mono); }
+.diff[open] > summary .icon { transform: rotate(90deg); }
+.diff-lines div { display: grid; grid-template-columns: 20px minmax(0, 1fr); padding: var(--space-1) var(--space-3); color: var(--ink-secondary); }
+.diff-lines .add { background: var(--diff-add); color: var(--ink-primary); }
+.diff-lines .del { background: var(--diff-remove); color: var(--ink-secondary); text-decoration: line-through; text-decoration-color: var(--negative); }
+.diff-lines .add span:first-child { color: var(--positive); }
+.diff-lines .del span:first-child { color: var(--negative); text-decoration: none; }
+.editor-foot { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-8) var(--space-5); border-top: 1px solid var(--hairline); }
+.editor-foot .note { margin-right: auto; color: var(--ink-muted); font-size: var(--text-small); }
+
+/* Agent drawer */
+.drawer { border-left: 1px solid var(--hairline); background: var(--surface-page); }
+.drawer-head { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-bottom: 1px solid var(--hairline); }
+.drawer-head .top { display: flex; align-items: center; justify-content: space-between; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--hairline-strong); border-radius: var(--radius-md); }
+.seg button { height: 26px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); font-size: var(--text-meta); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--surface-raised); color: var(--ink-primary); }
+.select { height: 30px; padding: 0 var(--space-2); border: 1px solid var(--edge); border-radius: var(--radius-md); background: var(--surface-page); font-size: var(--text-meta); }
+.controls { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.thread { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
+.msg-user { align-self: flex-end; max-width: 85%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg); background: var(--surface-raised); font-size: var(--text-body); }
+.msg-agent { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-body); }
+.msg-agent .tool > summary { padding-left: 0; padding-right: 0; }
+.msg-agent .tool > summary:hover { background: transparent; color: var(--ink-primary); }
+.suggest { border: 1px solid var(--hairline-strong); border-radius: var(--radius-lg); background: var(--surface-card); }
+.suggest-head { display: flex; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-3) 0; font-size: var(--text-small); }
+.suggest-head .k { color: var(--ink-muted); }
+.suggest-body { padding: var(--space-2) var(--space-3) var(--space-3); color: var(--ink-secondary); font-size: var(--text-small); line-height: 1.55; }
+.suggest-foot { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--hairline); }
+.suggest-foot .spacer { margin-right: auto; color: var(--ink-muted); font-size: var(--text-meta); }
+.rate { display: flex; gap: var(--space-1); }
+.composer { margin: 0 var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.chip { height: 26px; padding: 0 var(--space-2); border: 1px solid var(--hairline-strong); border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); font-size: var(--text-meta); white-space: nowrap; cursor: pointer; }
+.chip:hover { color: var(--ink-primary); background: var(--surface-raised); }
+.chip:active { background: var(--surface-card); }
+.compose-box { display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); border: 1px solid var(--edge); border-radius: var(--radius-lg); background: var(--surface-card); }
+.compose-box .bare { flex: 1; min-height: 40px; border: 0; background: transparent; resize: none; outline: none; padding-top: var(--space-1); }
+.compose-box .bare::placeholder { color: var(--ink-muted); }
+
+/* Observability */
+.obs { grid-template-rows: auto auto minmax(0, 1fr); align-content: start; gap: var(--space-6); padding: var(--space-5) var(--space-8) var(--space-6); overflow: hidden; }
+.obs-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); }
+.obs-head .sub { margin-top: var(--space-1); color: var(--ink-secondary); font-size: var(--text-small); }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
+.kpi { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4) var(--space-6); border-left: 1px solid var(--hairline); }
+.kpi:first-child { border-left: 0; padding-left: 0; }
+.kpi dt { color: var(--ink-secondary); font-size: var(--text-small); }
+.kpi dd { margin: 0; font-size: var(--text-figure); line-height: 1.1; font-weight: 400; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.kpi .base { color: var(--ink-muted); font-size: var(--text-meta); }
+.obs-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-8); }
+.panel-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.panel-h h2 { font-size: var(--text-body); }
+.chart { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--hairline); stroke-width: 1; }
+.chart .axis { fill: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; }
+.chart .series { fill: none; stroke: var(--ink-secondary); stroke-width: 1.5; stroke-linejoin: round; }
+.chart .p95 { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.chart .p95-label { fill: var(--accent-text); font-family: var(--font-sans); font-size: 11px; }
+.chart .err { fill: var(--negative); }
+.chart .err-label { fill: var(--negative); font-family: var(--font-sans); font-size: 11px; }
+.chart .phase { fill: var(--ink-muted); font-size: 11px; font-family: var(--font-sans); }
+.chart .phase-rule { stroke: var(--hairline-strong); stroke-dasharray: 2 3; }
+.legend { display: flex; gap: var(--space-4); color: var(--ink-muted); font-size: var(--text-meta); }
+.legend .sw { display: inline-block; width: 14px; height: 0; margin-right: var(--space-1); vertical-align: middle; border-top: 1.5px solid var(--ink-secondary); }
+.legend .sw.p { border-top: 1.5px dashed var(--accent); }
+
+.rank { display: flex; flex-direction: column; }
+.rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--hairline); font-size: var(--text-small); }
+.rank li:first-child { border-top: 1px solid var(--hairline); }
+.rank .op { font-family: var(--font-mono); font-size: var(--text-meta); color: var(--ink-primary); }
+.rank .v { font-family: var(--font-mono); font-size: var(--text-meta); color: var(--ink-primary); text-align: right; }
+.rank .bar { grid-column: 1 / 3; height: 4px; border-radius: 2px; background: var(--surface-raised); }
+.rank .bar span { display: block; height: 100%; border-radius: 2px; background: var(--ink-muted); }
+.rank .sub2 { grid-column: 1 / 3; color: var(--ink-muted); font-size: var(--text-meta); }
+
+.tabs { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--hairline); }
+.tab { height: 36px; padding: 0; border: 0; background: transparent; color: var(--ink-secondary); font-size: var(--text-small); cursor: pointer; box-shadow: inset 0 -2px 0 transparent; }
+.tab[aria-selected="true"] { color: var(--ink-primary); box-shadow: inset 0 -2px 0 var(--accent-text); }
+.tab .mono { color: var(--ink-muted); margin-left: var(--space-1); }
+.table-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; }
+.filters { display: flex; gap: var(--space-2); }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-small); }
+th { padding: var(--space-2) var(--space-3) var(--space-2) 0; color: var(--ink-muted); font-weight: 400; text-align: left; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+td { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--hairline); color: var(--ink-secondary); white-space: nowrap; }
+td.r, th.r { text-align: right; }
+td .mono, td.mono { color: var(--ink-primary); }
+.st-ok { color: var(--ink-secondary); }
+.st-err { color: var(--negative); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<p class="doc-note">Static mockup for docs/ANTI_SLOP_REDESIGN_PLAN.md. Three screens at 1440 by 900, dark default. Sample data is the project’s mock inbox with the company domain replaced.</p>
+
+<!-- ===================== Screen 1: Inbox ===================== -->
+<section class="screen" id="inbox" aria-label="Inbox with reading pane">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><span></span><span class="on"></span><span></span><span></span><span></span><span></span></span>
+      <span class="wordmark">Email Productivity Agent</span>
+    </div>
+    <nav class="nav" aria-label="Workspace">
+      <button type="button" class="nav-item" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span class="count">16</span></button>
+      <div class="rack" aria-label="Sorted into">
+        <a class="rack-item active">All<span class="count">16</span></a>
+        <a class="rack-item">Important<span class="count">4</span></a>
+        <a class="rack-item">To-Do<span class="count">5</span></a>
+        <a class="rack-item">Newsletter<span class="count">3</span></a>
+        <a class="rack-item">Spam<span class="count">3</span></a>
+        <a class="rack-item">Unprocessed<span class="count">1</span></a>
+      </div>
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>Drafts<span class="count">3</span></button>
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>Prompt brain<span class="count">3</span></button>
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>Observability</button>
+    </nav>
+    <div class="side-foot">
+      <div class="row"><span>gemini-2.0-flash</span><span class="num">live</span></div>
+      <div class="row"><span>SQLite ping</span><span class="mono">4 ms</span></div>
+      <div class="row"><span>Theme</span><button type="button" class="btn btn-quiet btn-icon" aria-label="Switch to light mode"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button></div>
+    </div>
+  </aside>
+
+  <div class="main inbox">
+    <section class="pane list-pane" aria-label="Email list">
+      <div class="pane-head">
+        <div class="title-row">
+          <h1 class="title">Inbox</h1>
+          <button type="button" class="btn btn-quiet">Re-sort<span class="kbd">R</span></button>
+        </div>
+        <div class="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input class="input" type="search" aria-label="Search inbox" placeholder="Search"></div>
+      </div>
+      <details class="run tool">
+        <summary><svg class="icon icon-sm ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span class="line"><span class="what">Sorted 15 of 16</span>, 6 to reply, 1 failed</span><span class="mono">11.4 s</span><svg class="icon icon-sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
+      </details>
+      <ul class="rows">
+        <li class="mail is-unread"><span class="unread" aria-label="Unread"></span><span class="from">Maya Lin</span><time datetime="2026-11-15T11:30">11:30</time><span class="subject">Re: Meeting Request: Q4 Product Roadmap Alignment</span><span class="tags">To-Do<span>1 task</span></span></li>
+        <li class="mail is-unread is-selected"><span class="unread" aria-label="Unread"></span><span class="from">Hannah Sterling</span><time datetime="2026-11-15T10:22">10:22</time><span class="subject">URGENT: Enterprise SSO Login Failing for Northstar EU Region</span><span class="tags">Important<span class="urgent">Urgent</span><span>2 tasks</span></span></li>
+        <li class="mail"><span></span><span class="from">Maya Lin</span><time datetime="2026-11-15T09:15">09:15</time><span class="subject">Meeting Request: Q4 Product Roadmap Alignment</span><span class="tags">To-Do<span>1 task</span></span></li>
+        <li class="mail is-unread"><span class="unread" aria-label="Unread"></span><span class="from">Devon Brooks</span><time datetime="2026-11-15T08:40">08:40</time><span class="subject">Action Required: Rotate Staging API Keys and Sign SOC 2 Attestation</span><span class="tags">To-Do<span class="urgent">Urgent</span><span>2 tasks</span></span></li>
+        <li class="mail"><span></span><span class="from">Priya Nair</span><time datetime="2026-11-15T07:50">07:50</time><span class="subject">Project Update: Checkout Service v2.14 Deployed to Production</span><span class="tags">Important</span></li>
+        <li class="mail"><span></span><span class="from">The Pragmatic AI Weekly</span><time datetime="2026-11-15T06:00">06:00</time><span class="subject">Issue 142: Structured Outputs, Small Language Models and RAG Benchmarks</span><span class="tags">Newsletter</span></li>
+        <li class="mail is-spam"><span></span><span class="from">Global Rewards Desk</span><time datetime="2026-11-15T05:12">05:12</time><span class="subject">Claim Your $4,500 Executive Gift Card Now</span><span class="tags">Spam</span></li>
+        <li class="mail"><span></span><span class="from">Marcus Vance</span><time datetime="2026-11-14T18:20">Fri</time><span class="subject">Please review PR 489: OAuth Token Refresh Race Condition Fix</span><span class="tags">To-Do<span>1 task</span></span></li>
+        <li class="mail"><span></span><span class="from">Elena Rostova</span><time datetime="2026-11-14T16:45">Fri</time><span class="subject">Invitation: Design Critique, New Inbox Triage Sidebar</span><span class="tags"><span class="urgent">Not sorted: model timeout after 30 s</span></span></li>
+        <li class="mail"><span></span><span class="from">People Operations</span><time datetime="2026-11-14T09:30">Fri</time><span class="subject">Reminder: Submit October Travel and Conference Expense Receipts</span><span class="tags">To-Do<span>1 task</span></span></li>
+      </ul>
+    </section>
+
+    <section class="pane read-pane" aria-label="Reading pane">
+      <div class="read-scroll">
+        <header class="read-head">
+          <div>
+            <h2 class="subject-h">URGENT: Enterprise SSO Login Failing for Northstar EU Region</h2>
+            <p class="byline"><span>Hannah Sterling</span><span class="addr">hannah.sterling@northstar-enterprise.com</span><span class="addr">to alex@fernhill.io</span><time class="addr" datetime="2026-11-15T10:22">Sat 15 Nov, 10:22</time></p>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn btn-quiet">Summarize</button>
+            <button type="button" class="btn btn-primary">Draft reply<span class="kbd">D</span></button>
+          </div>
+        </header>
+
+        <div class="agent-block">
+          <details class="tool">
+            <summary><svg class="icon icon-sm ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><span class="what">Sorted as Important</span>, urgency high</span><span class="mono">612 ms</span><svg class="icon icon-sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
+          </details>
+          <details class="tool" open>
+            <summary><svg class="icon icon-sm ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span><span class="what">Extracted 2 tasks</span></span><span class="mono">488 ms</span><svg class="icon icon-sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
+            <div class="tool-body">
+              <ul class="tasks">
+                <li class="task"><span class="check" aria-hidden="true"></span><span>Send Hannah an incident update with an ETA</span><span class="due">today 14:00 CET</span></li>
+                <li class="task"><span class="check" aria-hidden="true"></span><span>Confirm whether the EU IdP signing certificate rotated on 14 Nov</span><span class="due">today</span></li>
+              </ul>
+              <p class="raw">Raw JSON and the model’s reasoning open from here</p>
+            </div>
+          </details>
+          <p class="frank"><span>Sorted 09:41:07</span><span>2 calls</span><span>1.10 s</span><span>812 tokens</span></p>
+        </div>
+
+        <div class="body-text">
+          <p>Hi Alex,</p>
+          <p>Since about 08:30 CET none of our EU users can sign in through SSO. They get “SAML response signature invalid” after the Okta redirect. US tenants are fine.</p>
+          <p>This is blocking roughly 400 people in Dublin and Frankfurt during our month-end close. Can you send an update with an ETA by 14:00 CET? Our IT lead thinks the IdP signing certificate rotated yesterday, if that helps.</p>
+          <p>Thanks,<br>Hannah Sterling<br>IT Operations, Northstar Enterprise</p>
+        </div>
+      </div>
+      <form class="askbar" action="#">
+        <input class="bare" type="text" aria-label="Ask the agent about this email" placeholder="Ask about this email">
+        <button type="button" class="btn btn-quiet btn-icon" aria-label="Open agent chat"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+        <button type="submit" class="btn">Ask</button>
+      </form>
+    </section>
+  </div>
+</section>
+
+<!-- ===================== Screen 2: Drafts + agent drawer ===================== -->
+<section class="screen" id="drafts" aria-label="Drafts with the agent drawer docked">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><span></span><span class="on"></span><span></span><span></span><span></span><span></span></span>
+      <span class="wordmark">Email Productivity Agent</span>
+    </div>
+    <nav class="nav" aria-label="Workspace">
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span class="count">16</span></button>
+      <button type="button" class="nav-item" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>Drafts<span class="count">3</span></button>
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>Prompt brain<span class="count">3</span></button>
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>Observability</button>
+    </nav>
+    <div class="side-foot">
+      <div class="row"><span>gemini-2.0-flash</span><span class="num">live</span></div>
+      <div class="row"><span>SQLite ping</span><span class="mono">4 ms</span></div>
+      <div class="row"><span>Theme</span><button type="button" class="btn btn-quiet btn-icon" aria-label="Switch to light mode"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button></div>
+    </div>
+  </aside>
+
+  <div class="main drafts">
+    <section class="pane draft-list" aria-label="Saved drafts">
+      <div class="pane-head">
+        <div class="title-row"><h1 class="title">Drafts</h1><button type="button" class="btn btn-quiet">New draft</button></div>
+        <p class="meta">3 saved, none sent</p>
+      </div>
+      <ul>
+        <li class="draft-item is-selected"><span class="s">Re: Enterprise SSO Login Failing</span><span>to Hannah Sterling</span><span class="m"><span>edited</span><span class="mono">10:34, 96 words</span></span></li>
+        <li class="draft-item"><span class="s">Re: Q4 Product Roadmap Alignment</span><span>to Maya Lin</span><span class="m"><span>saved</span><span class="mono">09:58, 71 words</span></span></li>
+        <li class="draft-item"><span class="s">Re: PR 489 OAuth Token Refresh</span><span>to Marcus Vance</span><span class="m"><span>saved</span><span class="mono">Fri, 54 words</span></span></li>
+      </ul>
+    </section>
+
+    <section class="pane editor" aria-label="Draft editor">
+      <div class="editor-scroll">
+        <div class="fields">
+          <div class="field"><span class="k">To</span><span>Hannah Sterling &lt;hannah.sterling@northstar-enterprise.com&gt;</span></div>
+          <div class="field"><span class="k">Subject</span><span>Re: URGENT: Enterprise SSO Login Failing for Northstar EU Region</span></div>
+        </div>
+        <details class="tool">
+          <summary><svg class="icon icon-sm ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span class="line"><span class="what">Drafted from the thread</span>, answers both tasks</span><span class="mono">1.42 s</span><svg class="icon icon-sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
+        </details>
+        <div class="draft-body">
+          <p>Hi Hannah,</p>
+          <p>Thanks for the detail, it pointed us straight at the cause. The EU identity provider rotated its SAML signing certificate on 14 Nov and our EU tenant was still trusting the old one.</p>
+          <p>We are rolling back to the previous certificate now and expect sign-in to recover by 13:30 CET. I will confirm by 14:00 either way.</p>
+          <p>Best,<br>Alex</p>
+        </div>
+        <details class="diff" open>
+          <summary><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>Your edits since the last save<span class="mono plus">+2</span><span class="mono minus">−1</span></summary>
+          <div class="diff-lines">
+            <div class="del"><span>−</span><span>We expect a fix within 4 hours.</span></div>
+            <div class="add"><span>+</span><span>We are rolling back to the previous certificate now and expect sign-in to recover by 13:30 CET.</span></div>
+            <div class="add"><span>+</span><span>I will confirm by 14:00 either way.</span></div>
+          </div>
+        </details>
+      </div>
+      <div class="editor-foot">
+        <span class="note">Nothing is sent from here</span>
+        <button type="button" class="btn btn-quiet">Delete</button>
+        <button type="button" class="btn">Copy to mail client</button>
+        <button type="button" class="btn btn-primary">Save draft<span class="kbd">S</span></button>
+      </div>
+    </section>
+
+    <aside class="pane drawer" aria-label="Agent chat">
+      <div class="drawer-head">
+        <div class="top"><h2 class="title">Agent</h2><button type="button" class="btn btn-quiet btn-icon" aria-label="Close chat"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+        <div class="controls">
+          <div class="seg" role="group" aria-label="Context"><button type="button" aria-pressed="true">This email</button><button type="button" aria-pressed="false">Whole inbox</button></div>
+          <select class="select" aria-label="Reply tone"><option>Polite and professional</option><option>Concise</option><option>Friendly</option><option>Executive</option></select>
+        </div>
+      </div>
+      <div class="thread">
+        <p class="msg-user">Draft a reply based on my tone</p>
+        <div class="msg-agent">
+          <details class="tool">
+            <summary><svg class="icon icon-sm ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span class="line"><span class="what">Read 1 email</span> with 2 prompts</span><span class="mono">1.38 s</span><svg class="icon icon-sm chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></summary>
+          </details>
+          <p>This reply answers both of Hannah’s asks: the ETA and the certificate question. It promises nothing past 14:00.</p>
+          <div class="suggest">
+            <div class="suggest-head"><span class="k">Suggested reply</span><span class="mono">68 words</span></div>
+            <p class="suggest-body">Hi Hannah, thanks for the detail, it pointed us straight at the cause. The EU identity provider rotated its SAML signing certificate on 14 Nov and our EU tenant was still trusting the old one. We expect a fix within 4 hours…</p>
+            <div class="suggest-foot">
+              <span class="spacer">Not saved yet</span>
+              <button type="button" class="btn btn-quiet">Save and edit</button>
+              <button type="button" class="btn">Save as draft</button>
+            </div>
+          </div>
+          <div class="rate">
+            <button type="button" class="btn btn-quiet btn-icon" aria-label="Rate response helpful" aria-pressed="false"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg></button>
+            <button type="button" class="btn btn-quiet btn-icon" aria-label="Rate response unhelpful" aria-pressed="false"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <form class="composer" action="#">
+        <div class="chips"><button type="button" class="chip">Summarize this email</button><button type="button" class="chip">What tasks do I need to do?</button></div>
+        <div class="compose-box">
+          <textarea class="bare" rows="2" aria-label="Ask Email Agent" placeholder="Ask about this email or the whole inbox"></textarea>
+          <button type="submit" class="btn" aria-label="Send chat message">Send</button>
+        </div>
+      </form>
+    </aside>
+  </div>
+</section>
+
+<!-- ===================== Screen 3: Observability ===================== -->
+<section class="screen" id="observability" aria-label="Observability">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><span></span><span class="on"></span><span></span><span></span><span></span><span></span></span>
+      <span class="wordmark">Email Productivity Agent</span>
+    </div>
+    <nav class="nav" aria-label="Workspace">
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span class="count">16</span></button>
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>Drafts<span class="count">3</span></button>
+      <button type="button" class="nav-item"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>Prompt brain<span class="count">3</span></button>
+      <button type="button" class="nav-item" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>Observability</button>
+    </nav>
+    <div class="side-foot">
+      <div class="row"><span>gemini-2.0-flash</span><span class="num">live</span></div>
+      <div class="row"><span>SQLite ping</span><span class="mono">4 ms</span></div>
+      <div class="row"><span>Theme</span><button type="button" class="btn btn-quiet btn-icon" aria-label="Switch to light mode"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button></div>
+    </div>
+  </aside>
+
+  <div class="main obs">
+    <header class="obs-head">
+      <div>
+        <h1 class="title">Observability</h1>
+        <p class="sub">58 LLM calls since 09:12 today on gemini-2.0-flash. SQLite in WAL mode, 6 tables.</p>
+      </div>
+      <button type="button" class="btn"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>Refresh</button>
+    </header>
+
+    <dl class="kpis">
+      <div class="kpi"><dt>p95 latency</dt><dd>2.18 s</dd><span class="base">avg 1.19 s across 58 calls</span></div>
+      <div class="kpi"><dt>Calls that succeeded</dt><dd>98.3%</dd><span class="base">1 of 58 failed, a categorize timeout</span></div>
+      <div class="kpi"><dt>Tokens used</dt><dd>38,320</dd><span class="base">661 per call on average</span></div>
+      <div class="kpi"><dt>Replies rated helpful</dt><dd>82%</dd><span class="base">9 of 11 rated replies</span></div>
+    </dl>
+
+    <div class="obs-grid">
+      <figure style="margin:0">
+        <div class="panel-h"><h2>Latency per call, in order</h2><span class="legend"><span><span class="sw"></span>latency</span><span><span class="sw p"></span>p95</span></span></div>
+        <svg class="chart" viewBox="0 0 720 240" role="img" aria-label="Line chart of latency for 58 calls. The sort run stays under 1.1 seconds; chat and draft calls run 1 to 3 seconds; one categorize call timed out.">
+          <line class="grid" x1="44" x2="712" y1="216" y2="216"/>
+          <line class="grid" x1="44" x2="712" y1="164" y2="164"/>
+          <line class="grid" x1="44" x2="712" y1="112" y2="112"/>
+          <line class="grid" x1="44" x2="712" y1="60" y2="60"/>
+          <text class="axis" x="36" y="220" text-anchor="end">0</text>
+          <text class="axis" x="36" y="168" text-anchor="end">1 s</text>
+          <text class="axis" x="36" y="116" text-anchor="end">2 s</text>
+          <text class="axis" x="36" y="64" text-anchor="end">3 s</text>
+          <line class="phase-rule" x1="413" x2="413" y1="8" y2="216"/>
+          <text class="phase" x="50" y="20">Sort run, 32 calls</text>
+          <text class="phase" x="420" y="20">Chat and drafts, 26 calls</text>
+          <polyline class="series" points="44.0,190.0 55.7,168.7 67.4,181.7 79.2,187.1 90.9,169.1 102.6,178.7 114.3,180.6 126.0,173.0 137.8,168.4 149.5,178.5 161.2,170.4 172.9,176.1 184.6,166.6 196.4,186.3 208.1,179.3 219.8,174.2 231.5,170.0 243.2,191.2"/>
+          <polyline class="series" points="266.7,180.4 278.4,163.6 290.1,171.6 301.8,186.5 313.5,179.3 325.3,163.6 337.0,174.7 348.7,171.6 360.4,177.6 372.1,163.9 383.9,169.0 395.6,179.4 407.3,183.9 419.0,131.3 430.7,149.1 442.5,123.3 454.2,133.8 465.9,89.7 477.6,158.9 489.3,165.5 501.1,165.2 512.8,146.7 524.5,140.7 536.2,109.9 547.9,140.2 559.6,149.3 571.4,112.5 583.1,102.9 594.8,107.8 606.5,112.6 618.2,118.0 630.0,134.8 641.7,116.1 653.4,150.7 665.1,119.9 676.8,105.8 688.6,66.7 700.3,131.5 712.0,156.2"/>
+          <line class="p95" x1="44" x2="712" y1="102.6" y2="102.6"/>
+          <text class="p95-label" x="50" y="96">p95 2.18 s</text>
+          <circle class="err" cx="254.9" cy="40" r="3.5"/>
+          <text class="err-label" x="262" y="44">timeout 30 s</text>
+          <text class="axis" x="44" y="234">09:12</text>
+          <text class="axis" x="413" y="234" text-anchor="middle">09:41</text>
+          <text class="axis" x="712" y="234" text-anchor="end">10:34</text>
+        </svg>
+      </figure>
+      <div>
+        <div class="panel-h"><h2>Slowest operations</h2><span class="meta">by p95</span></div>
+        <ol class="rank">
+          <li><span class="op">generate_draft</span><span class="v">2.96 s</span><span class="bar"><span style="width:100%"></span></span><span class="sub2">8 calls, 9,120 tokens</span></li>
+          <li><span class="op">chat</span><span class="v">2.14 s</span><span class="bar"><span style="width:72%"></span></span><span class="sub2">18 calls, 16,560 tokens</span></li>
+          <li><span class="op">categorize</span><span class="v">1.04 s</span><span class="bar"><span style="width:35%"></span></span><span class="sub2">16 calls, 6,560 tokens, 1 failed</span></li>
+          <li><span class="op">extract_actions</span><span class="v">0.93 s</span><span class="bar"><span style="width:31%"></span></span><span class="sub2">16 calls, 6,080 tokens</span></li>
+        </ol>
+      </div>
+    </div>
+
+    <div>
+      <div class="tabs" role="tablist" aria-label="Logs">
+        <button type="button" class="tab" role="tab" aria-selected="true">Calls<span class="mono">58</span></button>
+        <button type="button" class="tab" role="tab" aria-selected="false">Conversations<span class="mono">5</span></button>
+      </div>
+      <div class="table-tools">
+        <div class="search" style="width:280px"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input class="input" type="search" aria-label="Filter by conversation, email or prompt hash" placeholder="Conversation, email or hash"></div>
+        <div class="filters">
+          <select class="select" aria-label="Filter operation"><option>All operations</option></select>
+          <select class="select" aria-label="Filter status"><option>All statuses</option></select>
+        </div>
+      </div>
+      <table>
+        <thead><tr><th>Time</th><th>Operation</th><th>Email or conversation</th><th>Prompt</th><th class="r">Latency</th><th class="r">Tokens</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">10:34:12</td><td class="mono">generate_draft</td><td class="mono">email-010</td><td class="mono">auto_reply 7c21e0a</td><td class="r mono">1.42 s</td><td class="r mono">1,184</td><td class="st-ok">ok</td></tr>
+          <tr><td class="mono">10:31:47</td><td class="mono">chat</td><td class="mono">conv-4f1b</td><td class="mono">categorization 3f9a21c</td><td class="r mono">1.38 s</td><td class="r mono">902</td><td class="st-ok">ok</td></tr>
+          <tr><td class="mono">09:41:09</td><td class="mono">extract_actions</td><td class="mono">email-010</td><td class="mono">action_item b07e55d</td><td class="r mono">0.49 s</td><td class="r mono">371</td><td class="st-ok">ok</td></tr>
+          <tr><td class="mono">09:41:07</td><td class="mono">categorize</td><td class="mono">email-010</td><td class="mono">categorization 3f9a21c</td><td class="r mono">0.61 s</td><td class="r mono">402</td><td class="st-ok">ok</td></tr>
+          <tr><td class="mono">09:40:31</td><td class="mono">categorize</td><td class="mono">email-008</td><td class="mono">categorization 3f9a21c</td><td class="r mono">30.00 s</td><td class="r mono">0</td><td class="st-err">timeout</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

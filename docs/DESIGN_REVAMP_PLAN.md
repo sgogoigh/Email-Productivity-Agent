@@ -1,3 +1,5 @@
+> Superseded by [ANTI_SLOP_REDESIGN_PLAN.md](ANTI_SLOP_REDESIGN_PLAN.md) (2027-01-02).
+
 # Email Productivity Agent: frontend design revamp plan ("Aurora Night")
 
 Status: implemented (uncommitted) · 2026-12-30 · Scope: `frontend/` only, with no backend or API changes.
