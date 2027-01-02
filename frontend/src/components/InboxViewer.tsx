@@ -321,7 +321,7 @@ export function InboxViewer({
 
               <div>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="kicker !font-normal">Extracted Action Items ({selectedDetail.action_items.length})</h3>
+                  <h3 className="kicker !font-normal">{`Extracted ${selectedDetail.action_items.length} ${selectedDetail.action_items.length === 1 ? "task" : "tasks"}`}</h3>
                   <div className="flex gap-2">
                     {selectedDetail.action_items.length > 0 && (
                       <button type="button" onClick={() => void handleCopyActionJson()} className="btn btn-sm">

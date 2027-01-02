@@ -17,16 +17,12 @@ function walk(dir: string): string[] {
 // Files not yet recomposed in the phased rollout (plan §11). Shrinks to empty by phase 6.
 const PENDING = new Set<string>([
   "src/app/page.tsx",
-  "src/components/CategoryBadge.tsx",
   "src/components/DraftsStudio.tsx",
   "src/components/EmailAgentChat.tsx",
   "src/components/InboxViewer.tsx",
   "src/components/MarkdownContent.tsx",
   "src/components/ObservabilityPanel.tsx",
   "src/components/PromptBrainPanel.tsx",
-  "src/components/Shell.tsx",
-  "src/components/StatsRow.tsx",
-  "src/components/ui.tsx",
 ]);
 const rel = (f: string) => path.relative(root, f).split(path.sep).join("/");
 const files = walk(path.join(root, "src")).filter((f) => !PENDING.has(rel(f)));

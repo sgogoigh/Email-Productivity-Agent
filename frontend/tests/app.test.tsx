@@ -250,16 +250,16 @@ describe("Email Productivity Agent UI", () => {
     });
   });
 
-  it("displays Drafts Studio and Observability & DB dashboard", async () => {
+  it("displays Drafts and the Observability dashboard", async () => {
     vi.mocked(api.updateDraft).mockRejectedValueOnce(new Error("Simulated save error"));
 
     render(<HomePage />);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Drafts Studio/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Drafts/ })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Drafts Studio/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Drafts/ }));
     await waitFor(() => {
       expect(screen.getByText(/Safe Storage Mode/i)).toBeInTheDocument();
       expect(screen.getByDisplayValue("Re: Meeting Request: Q4 Roadmap")).toBeInTheDocument();
@@ -270,7 +270,7 @@ describe("Email Productivity Agent UI", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Simulated save error");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Observability & DB/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Observability/ }));
     await waitFor(() => {
       expect(screen.getByText("Database Connectivity")).toBeInTheDocument();
       expect(screen.getByText("conv-abc123")).toBeInTheDocument();
@@ -279,7 +279,7 @@ describe("Email Productivity Agent UI", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Open$/i }));
     await waitFor(() => {
       expect(screen.getByText("Email Agent Copilot")).toBeInTheDocument();
-      expect(screen.getByText("Extracted Tasks")).toBeInTheDocument();
+      expect(screen.getByText("Extracted 1 task")).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Switch to dark mode/i }));

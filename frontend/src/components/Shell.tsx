@@ -1,121 +1,193 @@
 "use client";
 
-import { Activity, Brain, Inbox, Moon, PenLine, Sun } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Activity, Inbox, Menu, Moon, PenLine, SlidersHorizontal, Sun, X } from "lucide-react";
+import type { RackEntry } from "@/lib/categories";
+import { dbLabel, formatMs } from "@/lib/format";
+import type { HealthStatus } from "@/types";
+import { Mark } from "./ui";
 
 export type ActiveTab = "inbox" | "prompts" | "drafts" | "observability";
 
 const ITEMS = [
-  { id: "inbox", label: "Inbox & Agent", icon: Inbox },
-  { id: "prompts", label: "Prompt Brain", icon: Brain },
-  { id: "drafts", label: "Drafts Studio", icon: PenLine },
-  { id: "observability", label: "Observability & DB", icon: Activity },
+  { id: "inbox", label: "Inbox", icon: Inbox },
+  { id: "drafts", label: "Drafts", icon: PenLine },
+  { id: "prompts", label: "Prompt brain", icon: SlidersHorizontal },
+  { id: "observability", label: "Observability", icon: Activity },
 ] as const;
 
-interface IconRailProps {
+export interface SidebarProps {
   activeTab: ActiveTab;
   theme: "light" | "dark";
+  counts: Partial<Record<ActiveTab, number>>;
+  rack: RackEntry[];
+  activeCategory: string;
+  health: HealthStatus | null;
+  /** Model name from the latest LLM call, when known. Falls back to the LLM mode. */
+  model?: string | null;
   onSelect: (tab: ActiveTab) => void;
+  onCategory: (category: string) => void;
   onToggleTheme: () => void;
 }
 
-export function IconRail({ activeTab, theme, onSelect, onToggleTheme }: IconRailProps) {
-  const themeLabel = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
-  const cell =
-    "relative grid h-11 w-11 place-items-center rounded-[13px] transition-colors hover:bg-glass-2 hover:text-ink";
-
+function Wordmark() {
   return (
-    <nav
-      aria-label="Workspace navigation"
-      className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around gap-2.5 border-t border-line bg-base/80 px-3 py-2 backdrop-blur-glass md:inset-y-0 md:right-auto md:w-[76px] md:flex-col md:justify-start md:border-r md:border-t-0 md:bg-base/40 md:px-0 md:py-[22px]"
-    >
-      <div
-        aria-hidden="true"
-        className="mb-4 hidden h-10 w-10 place-items-center rounded-[13px] bg-[conic-gradient(from_210deg,#2DD4BF,#A78BFA,#FB7185,#2DD4BF)] shadow-[0_0_30px_-6px_rgba(45,212,191,0.6)] md:grid"
-      >
-        <span className="h-3 w-4 rounded-[3px] border-2 border-[#061016]" />
-      </div>
-      {ITEMS.map(({ id, label, icon: Icon }) => {
-        const active = activeTab === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            aria-label={label}
-            title={label}
-            aria-current={active ? "page" : undefined}
-            onClick={() => onSelect(id)}
-            className={`${cell} ${
-              active ? "bg-glass-2 text-ink ring-1 ring-inset ring-line-2" : "text-ink-3"
-            }`}
-          >
-            {active && (
-              <span
-                aria-hidden="true"
-                className="absolute -top-2 h-[3px] w-5 rounded bg-teal md:-left-4 md:top-3 md:h-5 md:w-[3px]"
-              />
-            )}
-            <Icon className="h-[19px] w-[19px]" strokeWidth={1.6} />
-          </button>
-        );
-      })}
-      <div className="hidden flex-1 md:block" />
-      <button
-        type="button"
-        aria-label={themeLabel}
-        title={themeLabel}
-        onClick={onToggleTheme}
-        className={`${cell} text-ink-3`}
-      >
-        {theme === "dark" ? (
-          <Sun className="h-[19px] w-[19px]" strokeWidth={1.6} />
-        ) : (
-          <Moon className="h-[19px] w-[19px]" strokeWidth={1.6} />
-        )}
-      </button>
-    </nav>
+    <span className="min-w-0 text-body leading-5">
+      <span className="block font-medium text-ink">Email Productivity</span>{" "}
+      <span className="block text-ink-2">Agent</span>
+    </span>
   );
 }
 
-interface TabStripProps {
-  activeTab: ActiveTab;
-  counts: Partial<Record<ActiveTab, number>>;
-  onSelect: (tab: ActiveTab) => void;
+function SidebarBody({
+  activeTab,
+  theme,
+  counts,
+  rack,
+  activeCategory,
+  health,
+  model,
+  onSelect,
+  onCategory,
+  onToggleTheme,
+}: SidebarProps) {
+  const themeLabel = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+  const dbUp = health?.db_status === "connected";
+
+  return (
+    <>
+      <nav aria-label="Workspace" className="flex flex-col gap-0.5">
+        {ITEMS.map(({ id, label, icon: Icon }) => {
+          const active = activeTab === id;
+          const count = counts[id];
+          return (
+            <div key={id} className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => onSelect(id)}
+                className={`grid h-9 grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 text-left transition-colors hover:bg-surface-card hover:text-ink active:bg-surface-raised ${
+                  active ? "bg-surface-raised text-ink shadow-bar" : "text-ink-2"
+                }`}
+              >
+                <Icon aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+                <span>{label}</span>
+                {count != null && <span className="font-mono text-meta text-ink-3">{count}</span>}
+              </button>
+              {id === "inbox" && active && rack.length > 1 && (
+                <div role="group" aria-label="Sorted into" className="flex flex-col gap-0.5 pl-6">
+                  {rack.map((entry) => {
+                    const on = activeCategory === entry.name;
+                    return (
+                      <button
+                        key={entry.name}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => onCategory(entry.name)}
+                        className={`flex h-7 items-center gap-2 rounded-sm px-2 text-left text-small transition-colors hover:bg-surface-card hover:text-ink active:bg-surface-raised ${
+                          on ? "font-medium text-ink" : "text-ink-2"
+                        }`}
+                      >
+                        <span className="truncate">{entry.name}</span>
+                        <span className={`ml-auto font-mono text-meta ${on ? "text-ink-2" : "text-ink-3"}`}>{entry.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="mt-auto flex flex-col gap-2 border-t border-line px-2 pt-3 text-meta text-ink-3">
+        {health && (
+          <>
+            <p className="flex items-center justify-between gap-2">
+              <span className="truncate">{model || health.llm_mode}</span>
+              <span className={health.status === "ok" ? "" : "text-negative"}>{health.status === "ok" ? "live" : "degraded"}</span>
+            </p>
+            <p className="flex items-center justify-between gap-2">
+              <span>{dbLabel(health.db_dialect)} {dbUp ? "ping" : "down"}</span>
+              <span className={`font-mono ${dbUp ? "" : "text-negative"}`}>{dbUp ? formatMs(health.db_latency_ms) : health.db_status}</span>
+            </p>
+          </>
+        )}
+        <p className="flex items-center justify-between gap-2">
+          <span>Theme</span>
+          <button type="button" aria-label={themeLabel} title={themeLabel} onClick={onToggleTheme} className="btn btn-quiet btn-icon">
+            {theme === "dark" ? <Sun aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} /> : <Moon aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />}
+          </button>
+        </p>
+      </div>
+    </>
+  );
 }
 
-const TAB_LABELS: Record<ActiveTab, string> = {
-  inbox: "Inbox & Agent",
-  prompts: "Prompt Brain",
-  drafts: "Drafts",
-  observability: "Observability",
-};
+/** One sidebar with 4 destinations, the category rack and the system footer (plan §5, Shell). */
+export function Sidebar(props: SidebarProps) {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const closeRef = useRef<HTMLButtonElement | null>(null);
 
-export function TabStrip({ activeTab, counts, onSelect }: TabStripProps) {
+  useEffect(() => {
+    if (sheetOpen) closeRef.current?.focus();
+  }, [sheetOpen]);
+
+  const pick = (tab: ActiveTab) => {
+    props.onSelect(tab);
+    setSheetOpen(false);
+  };
+
   return (
-    <div
-      role="tablist"
-      aria-label="Workspace tabs"
-      className="glass hidden w-max shrink-0 gap-1 !rounded-[14px] p-1 md:flex"
-    >
-      {ITEMS.map(({ id }) => {
-        const active = activeTab === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={active}
-            onClick={() => onSelect(id)}
-            className={`rounded-[10px] px-3.5 py-1.5 text-[13px] ${
-              active ? "bg-glass-2 text-ink ring-1 ring-inset ring-line-2" : "text-ink-2 hover:text-ink"
-            }`}
+    <>
+      <aside
+        aria-label="Sidebar"
+        className="hidden h-screen w-[232px] shrink-0 flex-col gap-6 border-r border-line bg-surface-deep px-3 py-5 lg:flex"
+      >
+        <div className="flex items-center gap-3 px-2">
+          <Mark />
+          <Wordmark />
+        </div>
+        <SidebarBody {...props} />
+      </aside>
+
+      {/* Below 1024px: a top bar with a menu sheet. The sheet renders only while open. */}
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface-deep px-4 lg:hidden">
+        <Mark />
+        <span className="truncate text-body font-medium">Email Productivity Agent</span>
+        <button
+          type="button"
+          aria-label="Open menu"
+          aria-expanded={sheetOpen}
+          onClick={() => setSheetOpen(true)}
+          className="btn btn-quiet btn-icon ml-auto"
+        >
+          <Menu aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </header>
+      {sheetOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <button type="button" aria-label="Close menu" tabIndex={-1} onClick={() => setSheetOpen(false)} className="absolute inset-0 bg-scrim" />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSheetOpen(false);
+            }}
+            className="absolute inset-y-0 left-0 flex w-[280px] max-w-[85vw] flex-col gap-6 border-r border-line bg-surface-deep px-3 py-5 shadow-overlay"
           >
-            {TAB_LABELS[id]}
-            {counts[id] != null && (
-              <span className={`ml-1.5 font-mono text-xs ${active ? "text-ink-2" : "text-ink-3"}`}>{counts[id]}</span>
-            )}
-          </button>
-        );
-      })}
-    </div>
+            <div className="flex items-center gap-3 px-2">
+              <Mark />
+              <Wordmark />
+              <button ref={closeRef} type="button" aria-label="Close menu" onClick={() => setSheetOpen(false)} className="btn btn-quiet btn-icon ml-auto">
+                <X aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+            <SidebarBody {...props} onSelect={pick} />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
