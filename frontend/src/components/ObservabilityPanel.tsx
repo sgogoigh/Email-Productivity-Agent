@@ -1,22 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Activity,
-  ArrowUpRight,
-  CheckCircle2,
-  Database,
-  RefreshCw,
-  Search,
-  ThumbsUp,
-  Timer,
-} from "lucide-react";
-import type {
-  ConversationSummary,
-  DatabaseStatus,
-  LLMExecutionLog,
-  ObservabilityMetrics,
-} from "@/types";
+import { RefreshCw, Search } from "lucide-react";
+import { dbLabel, formatClock, formatCount, formatMs, formatStamp, plural } from "@/lib/format";
+import type { ConversationSummary, DatabaseStatus, LLMExecutionLog, ObservabilityMetrics } from "@/types";
+import { LatencyChart, failureLabel, isFailure } from "./LatencyChart";
 
 interface ObservabilityPanelProps {
   dbStatus: DatabaseStatus | null;
@@ -28,12 +16,30 @@ interface ObservabilityPanelProps {
   onSelectConversation: (conversationId: string, emailId?: string | null) => void;
 }
 
-const OP_BADGE: Record<string, string> = {
-  categorize: "text-violet ring-violet/35 bg-violet/[0.08]",
-  extract_actions: "text-amber ring-amber/35 bg-amber/[0.08]",
-  chat: "text-teal ring-teal/35 bg-teal/[0.08]",
-  generate_draft: "text-lime ring-lime/35 bg-lime/[0.08]",
-};
+type LogTab = "calls" | "conversations";
+
+function pct(value: number): string {
+  return `${Number(value.toFixed(1))}%`;
+}
+
+function headerSentence(logs: LLMExecutionLog[], metrics: ObservabilityMetrics | null): string {
+  const total = metrics?.total_calls ?? logs.length;
+  if (total === 0) return "No LLM calls yet.";
+  const oldest = logs.reduce<LLMExecutionLog | null>((a, l) => (!a || l.started_at < a.started_at ? l : a), null);
+  const newest = logs.reduce<LLMExecutionLog | null>((a, l) => (!a || l.started_at > a.started_at ? l : a), null);
+  if (!oldest) return `${plural(total, "LLM call")} recorded.`;
+  const today = new Date(oldest.started_at).toDateString() === new Date().toDateString();
+  const since = today ? `${formatClock(oldest.started_at, false)} today` : formatStamp(oldest.started_at);
+  return `${plural(total, "LLM call")} since ${since} on ${newest?.model ?? oldest.model}.`;
+}
+
+function dbSentence(db: DatabaseStatus | null): { text: string; down: boolean } {
+  if (!db) return { text: "", down: false };
+  if (db.status !== "connected") return { text: `${dbLabel(db.dialect)} is ${db.status}. Figures below may be stale.`, down: true };
+  const tables = Object.keys(db.table_counts ?? {}).length;
+  const mode = db.wal_mode ? `in ${db.wal_mode.toUpperCase()} mode` : `with ${String(db.pool?.pool_class ?? "a pool")}`;
+  return { text: `${dbLabel(db.dialect)} ${mode}, ${plural(tables, "table")}.`, down: false };
+}
 
 export function ObservabilityPanel({
   dbStatus,
@@ -44,13 +50,22 @@ export function ObservabilityPanel({
   onRefresh,
   onSelectConversation,
 }: ObservabilityPanelProps) {
+  const [chosenTab, setChosenTab] = useState<LogTab | null>(null);
   const [operationFilter, setOperationFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchId, setSearchId] = useState("");
 
+  // Open on whichever list has something in it, until the user picks.
+  const tab: LogTab = chosenTab ?? (logs.length ? "calls" : "conversations");
+  const db = dbSentence(dbStatus);
+  const dbDown = db.down;
+  const hasCalls = !dbDown && !!metrics && metrics.total_calls > 0;
+
+  const operations = Array.from(new Set(logs.map((l) => l.operation))).sort();
   const filteredLogs = logs.filter((log) => {
     if (operationFilter !== "all" && log.operation !== operationFilter) return false;
-    if (statusFilter !== "all" && log.status !== statusFilter) return false;
+    if (statusFilter === "success" && isFailure(log)) return false;
+    if (statusFilter === "error" && !isFailure(log)) return false;
     if (searchId.trim()) {
       const q = searchId.trim().toLowerCase();
       const hay = `${log.conversation_id ?? ""} ${log.email_id ?? ""} ${log.prompt_hash ?? ""}`.toLowerCase();
@@ -59,402 +74,258 @@ export function ObservabilityPanel({
     return true;
   });
 
-  const approvalPct = metrics?.approval_rate_pct ?? null;
+  const failures = logs.filter(isFailure);
+  const successBase = (() => {
+    if (!metrics) return "";
+    if (metrics.error_count === 0) return `none of ${formatCount(metrics.total_calls)} failed`;
+    const one = metrics.error_count === 1 && failures.length === 1 ? `, a ${failures[0].operation} ${failureLabel(failures[0])}` : "";
+    return `${formatCount(metrics.error_count)} of ${formatCount(metrics.total_calls)} failed${one}`;
+  })();
+
+  const kpis: { label: string; value: string; base: string }[] = [
+    {
+      label: "p95 latency",
+      value: hasCalls ? formatMs(metrics.p95_latency_ms) : "—",
+      base: hasCalls ? `avg ${formatMs(metrics.avg_latency_ms)} across ${plural(metrics.total_calls, "call")}` : "No calls yet",
+    },
+    {
+      label: "Calls that succeeded",
+      value: hasCalls ? pct(metrics.success_rate_pct) : "—",
+      base: hasCalls ? successBase : "No calls yet",
+    },
+    {
+      label: "Tokens used",
+      value: hasCalls ? formatCount(metrics.total_tokens) : "—",
+      base: hasCalls ? `${formatCount(Math.round(metrics.total_tokens / metrics.total_calls))} per call on average` : "No calls yet",
+    },
+    {
+      label: "Replies rated helpful",
+      value: !dbDown && metrics?.approval_rate_pct != null ? `${Math.round(metrics.approval_rate_pct)}%` : "—",
+      base:
+        !dbDown && metrics && metrics.rated_messages > 0
+          ? `${formatCount(metrics.positive_ratings)} of ${plural(metrics.rated_messages, "rated reply", "rated replies")}`
+          : "No rated replies yet",
+    },
+  ];
+
+  const ranked = [...(metrics?.by_operation ?? [])].sort((a, b) => b.p95_latency_ms - a.p95_latency_ms);
+  const slowest = ranked[0]?.p95_latency_ms ?? 0;
 
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="kicker !font-normal">Telemetry, Quality &amp; System Health</h2>
-          <p className="mt-1 text-[13px] text-ink-2">
-            Database health, conversation sessions, latency, token usage and quality ratings.
+    <section className="mx-auto flex max-w-[1180px] flex-col gap-6">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-title">Observability</h1>
+          <p className={`text-small ${dbDown ? "text-negative" : "text-ink-2"}`}>
+            {headerSentence(logs, metrics)} {db.text}
           </p>
         </div>
         <button type="button" disabled={busy} onClick={() => void onRefresh()} className="btn">
-          <RefreshCw aria-hidden="true" className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
-          Ping DB &amp; Refresh Metrics
+          <RefreshCw aria-hidden="true" className="h-[14px] w-[14px]" />
+          Refresh
         </button>
-      </div>
+      </header>
 
-      {/* Database Connectivity & KPI Cards */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-12">
-        <div className="glass border border-lime/30 p-5 ring-1 ring-lime/30 lg:col-span-5">
-          <div className="mb-3.5 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-medium text-ink">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-lime/[0.08] text-lime">
-                <Database className="h-4 w-4" />
-              </span>
-              Database Connectivity
-            </div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-lime/[0.08] px-2.5 py-0.5 text-xs font-medium text-lime ring-1 ring-lime/30">
-              <CheckCircle2 className="h-3 w-3" />
-              {dbStatus?.status ?? "unknown"}
-            </span>
+      <dl className="grid grid-cols-2 border-y border-line md:grid-cols-4">
+        {kpis.map((k, i) => (
+          <div
+            key={k.label}
+            className={`flex flex-col gap-1 py-4 md:px-6 ${i > 0 ? "md:border-l md:border-line" : "md:pl-0"} ${i % 2 === 1 ? "border-l border-line pl-4 md:pl-6" : ""}`}
+          >
+            <dt className="text-small text-ink-2">{k.label}</dt>
+            <dd className="m-0 text-figure tabular-nums">{k.value}</dd>
+            <span className="text-meta text-ink-3">{k.base}</span>
           </div>
+        ))}
+      </dl>
 
-          {dbStatus ? (
-            <div className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-3 gap-2 rounded-xl border border-line bg-glass p-3">
-                <div>
-                  <span className="block text-xs font-medium uppercase tracking-wider text-ink-3">
-                    Dialect
-                  </span>
-                  <span className="mt-0.5 block font-mono font-medium text-ink">
-                    {dbStatus.dialect}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-xs font-medium uppercase tracking-wider text-ink-3">
-                    Ping Latency
-                  </span>
-                  <span className="mt-0.5 block font-mono font-medium tabular-nums text-lime">
-                    {dbStatus.db_latency_ms} ms
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-xs font-medium uppercase tracking-wider text-ink-3">
-                    Journal / Pool
-                  </span>
-                  <span className="mt-0.5 block truncate font-mono font-medium text-ink">
-                    {dbStatus.wal_mode || String(dbStatus.pool?.pool_class ?? "pooled")}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                {Object.entries(dbStatus.table_counts).map(([table, count]) => (
-                  <div
-                    key={table}
-                    className="rounded-xl border border-line bg-glass px-3 py-2"
-                  >
-                    <span className="block truncate font-mono text-xs text-ink-3">
-                      {table}
-                    </span>
-                    <span className="mt-0.5 block text-base font-medium tabular-nums text-ink">
-                      {count}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        {logs.length > 0 ? (
+          <LatencyChart logs={logs} p95={metrics?.p95_latency_ms ?? null} />
+        ) : (
+          <div className="flex min-h-[200px] items-center justify-center rounded-lg border border-line text-small text-ink-3">
+            No LLM calls yet. Sort the inbox to see latency here.
+          </div>
+        )}
+        <div className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-body font-medium">Slowest operations</h2>
+            <span className="text-meta text-ink-3">by p95</span>
+          </div>
+          {ranked.length === 0 ? (
+            <p className="text-small text-ink-3">Nothing to rank yet.</p>
           ) : (
-            <p className="text-xs text-ink-3">Loading database status...</p>
+            <ol className="flex flex-col border-t border-line">
+              {ranked.map((op) => (
+                <li key={op.operation} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-b border-line py-3 text-small">
+                  <span className="font-mono text-meta text-ink">{op.operation}</span>
+                  <span className="text-right font-mono text-meta text-ink">{formatMs(op.p95_latency_ms)}</span>
+                  <span aria-hidden="true" className="col-span-2 h-1 rounded-xs bg-surface-raised">
+                    <span
+                      className="block h-full rounded-xs bg-ink-3"
+                      style={{ width: `${slowest > 0 ? Math.max(2, (op.p95_latency_ms / slowest) * 100) : 0}%` }}
+                    />
+                  </span>
+                  <span className="col-span-2 text-meta text-ink-3">
+                    {plural(op.count, "call")}, {formatCount(op.total_tokens)} tokens
+                    {op.error_count > 0 ? `, ${formatCount(op.error_count)} failed` : ""}
+                  </span>
+                </li>
+              ))}
+            </ol>
           )}
         </div>
+      </div>
 
-        {/* Quality & Timing KPIs */}
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 sm:grid-cols-3 lg:col-span-7">
-          <div className="glass border border-line p-4">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-3">
-              <Timer className="h-3.5 w-3.5 text-violet" />
-              Timing (Avg / P95)
-            </div>
-            <p className="mt-2.5 text-[34px] font-light leading-tight tabular-nums text-ink">
-              {metrics ? `${metrics.avg_latency_ms.toFixed(0)} ms` : "—"}
-            </p>
-            <p className="mt-1 text-xs tabular-nums text-ink-3">
-              P95: {metrics ? `${metrics.p95_latency_ms.toFixed(0)} ms` : "—"}
-            </p>
-          </div>
+      <div className="flex flex-col">
+        <div role="tablist" aria-label="Logs" className="flex gap-6 border-b border-line">
+          {(
+            [
+              ["calls", "Calls", logs.length],
+              ["conversations", "Conversations", conversations.length],
+            ] as const
+          ).map(([id, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`obs-tab-${id}`}
+              aria-controls={`obs-panel-${id}`}
+              aria-selected={tab === id}
+              onClick={() => setChosenTab(id)}
+              className={`h-9 text-small transition-colors duration-150 ${tab === id ? "text-ink shadow-tab" : "text-ink-2 hover:text-ink"}`}
+            >
+              {label}
+              <span className="ml-1 font-mono text-meta text-ink-3">{count}</span>
+            </button>
+          ))}
+        </div>
 
-          <div className="glass border border-line p-4">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-3">
-              <Activity className="h-3.5 w-3.5 text-lime" />
-              Reliability &amp; Tokens
-            </div>
-            <p className="mt-2.5 text-[34px] font-light leading-tight tabular-nums text-ink">
-              {metrics ? `${metrics.success_rate_pct}%` : "—"}
-            </p>
-            <p className="mt-1 text-xs tabular-nums text-ink-3">
-              {metrics
-                ? `${metrics.total_calls} calls · ${metrics.total_tokens.toLocaleString()} tokens`
-                : "—"}
-            </p>
-          </div>
-
-          <div className="glass border border-line p-4">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-3">
-              <ThumbsUp className="h-3.5 w-3.5 text-amber" />
-              Quality Feedback
-            </div>
-            <p className="mt-2.5 text-[34px] font-light leading-tight tabular-nums text-ink">
-              {approvalPct != null ? `${approvalPct}%` : "No ratings"}
-            </p>
-            {approvalPct != null && (
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-glass">
-                <div
-                  className="h-full rounded-full bg-lime transition-all"
-                  style={{ width: `${Math.min(100, Math.max(0, approvalPct))}%` }}
+        {tab === "calls" ? (
+          <div role="tabpanel" id="obs-panel-calls" aria-labelledby="obs-tab-calls" className="flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <label className="relative w-full max-w-[280px]">
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-[14px] w-[14px] -translate-y-1/2 text-ink-3" />
+                <input
+                  type="search"
+                  value={searchId}
+                  onChange={(e) => setSearchId(e.target.value)}
+                  aria-label="Filter by conversation, email or prompt hash"
+                  placeholder="Conversation, email or hash"
+                  className="input pl-8"
                 />
+              </label>
+              <div className="flex gap-2">
+                <select aria-label="Filter operation" value={operationFilter} onChange={(e) => setOperationFilter(e.target.value)} className="select">
+                  <option value="all">All operations</option>
+                  {operations.map((op) => (
+                    <option key={op} value={op}>
+                      {op}
+                    </option>
+                  ))}
+                </select>
+                <select aria-label="Filter status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="select">
+                  <option value="all">All statuses</option>
+                  <option value="success">ok</option>
+                  <option value="error">failed</option>
+                </select>
               </div>
-            )}
-            <p className="mt-1.5 text-xs tabular-nums text-ink-3">
-              {metrics
-                ? `+${metrics.positive_ratings} / -${metrics.negative_ratings} (${metrics.total_conversations} convs)`
-                : "—"}
-            </p>
-          </div>
-
-          {/* Per-Operation Breakdown */}
-          <div className="glass border border-line p-4 sm:col-span-3">
-            <h3 className="mb-2.5 text-xs font-medium uppercase tracking-wide text-ink-2">
-              Latency &amp; Tokens by Operation
-            </h3>
-            {metrics && metrics.by_operation.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-line text-xs text-ink-3">
-                      <th className="py-1.5 pr-3">Operation</th>
-                      <th className="py-1.5 pr-3">Calls</th>
-                      <th className="py-1.5 pr-3">Errors</th>
-                      <th className="py-1.5 pr-3">Avg ms</th>
-                      <th className="py-1.5 pr-3">P95 ms</th>
-                      <th className="py-1.5">Tokens</th>
+            </div>
+            {filteredLogs.length === 0 ? (
+              <p className="py-6 text-small text-ink-3">
+                {logs.length === 0 ? "No LLM calls yet. Sort the inbox to see latency here." : "No calls match these filters."}
+              </p>
+            ) : (
+              <div className="scroll max-h-[480px]">
+                <table className="w-full min-w-[720px] text-small">
+                  <thead className="sticky top-0 bg-surface-page">
+                    <tr className="text-left text-ink-2">
+                      <th className="py-2 pr-3 font-normal">Time</th>
+                      <th className="py-2 pr-3 font-normal">Operation</th>
+                      <th className="py-2 pr-3 font-normal">Email or conversation</th>
+                      <th className="py-2 pr-3 font-normal">Prompt</th>
+                      <th className="py-2 pr-3 text-right font-normal">Latency</th>
+                      <th className="py-2 pr-3 text-right font-normal">Tokens</th>
+                      <th className="py-2 font-normal">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-line tabular-nums">
-                    {metrics.by_operation.map((op) => (
-                      <tr
-                        key={op.operation}
-                        className="hover:bg-glass"
-                      >
-                        <td className="py-2 pr-3">
-                          <span
-                            className={`inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-medium ring-1${
-                              OP_BADGE[op.operation] ??
-                              "bg-glass text-ink-2"
-                            }`}
-                          >
-                            {op.operation}
-                          </span>
+                  <tbody>
+                    {filteredLogs.map((log) => (
+                      <tr key={log.id} className="border-t border-line">
+                        <td className="py-2 pr-3 font-mono text-meta">{formatClock(log.started_at)}</td>
+                        <td className="py-2 pr-3 font-mono text-meta">{log.operation}</td>
+                        <td className="py-2 pr-3 font-mono text-meta">{log.email_id ?? log.conversation_id ?? "—"}</td>
+                        <td className="py-2 pr-3 font-mono text-meta" title={log.prompt_hash ?? undefined}>
+                          {log.prompt_key ?? "—"} {log.prompt_hash ? log.prompt_hash.slice(0, 7) : ""}
                         </td>
-                        <td className="py-2 pr-3 font-medium text-ink">
-                          {op.count}
-                        </td>
-                        <td className="py-2 pr-3 text-coral">
-                          {op.error_count}
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-ink-2">
-                          {op.avg_latency_ms}
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-ink-2">
-                          {op.p95_latency_ms}
-                        </td>
-                        <td className="py-2 font-mono text-ink-2">
-                          {op.total_tokens.toLocaleString()}
+                        <td className="py-2 pr-3 text-right font-mono text-meta">{formatMs(log.latency_ms)}</td>
+                        <td className="py-2 pr-3 text-right font-mono text-meta">{formatCount(log.total_tokens)}</td>
+                        <td className={`py-2 ${isFailure(log) ? "text-negative" : "text-ink-2"}`} title={log.error_message ?? undefined}>
+                          {isFailure(log) ? failureLabel(log) : "ok"}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            ) : (
-              <p className="text-xs text-ink-3">No LLM operations recorded yet.</p>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Logged Conversations */}
-      <div className="glass border border-line p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium text-ink">
-              Logged Conversations ({conversations.length})
-            </h3>
-            <p className="text-xs text-ink-3">
-              Click a conversation ID to filter trace logs, or jump straight back into that
-              Copilot thread.
-            </p>
-          </div>
-        </div>
-        {conversations.length === 0 ? (
-          <p className="text-xs text-ink-3">
-            No conversations yet. Ask a question in Email Agent Copilot to start a
-            logged conversation.
-          </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-line text-xs text-ink-3">
-                  <th className="py-2 pr-3">Conversation ID</th>
-                  <th className="py-2 pr-3">Scope</th>
-                  <th className="py-2 pr-3">Email ID</th>
-                  <th className="py-2 pr-3">Title</th>
-                  <th className="py-2 pr-3">Turns</th>
-                  <th className="py-2 pr-3">Avg Latency</th>
-                  <th className="py-2 pr-3">Quality</th>
-                  <th className="py-2 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line tabular-nums">
-                {conversations.map((conv) => (
-                  <tr
-                    key={conv.id}
-                    className="hover:bg-glass"
-                  >
-                    <td className="py-2.5 pr-3 font-mono text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setSearchId(conv.id)}
-                        className="font-medium text-violet hover:underline"
-                      >
-                        {conv.id}
-                      </button>
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <span className="rounded-md bg-glass px-1.5 py-0.5 text-xs font-medium text-ink-2">
-                        {conv.scope}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono text-xs text-ink-2">
-                      {conv.email_id ?? "inbox"}
-                    </td>
-                    <td className="max-w-xs truncate py-2.5 pr-3 font-medium text-ink">
-                      {conv.title}
-                    </td>
-                    <td className="py-2.5 pr-3 text-ink-2">
-                      {conv.message_count}
-                    </td>
-                    <td className="py-2.5 pr-3 font-mono text-ink-2">
-                      {conv.avg_latency_ms != null ? `${conv.avg_latency_ms} ms` : "—"}
-                    </td>
-                    <td className="py-2.5 pr-3 font-medium">
-                      <span className="text-lime">
-                        +{conv.positive_ratings}
-                      </span>{" "}
-                      /{" "}
-                      <span className="text-coral">
-                        -{conv.negative_ratings}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onSelectConversation(conv.id, conv.email_id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-violet/30 bg-violet/[0.08] px-2 py-1 text-xs font-medium text-violet hover:bg-violet/[0.08]"
-                      >
-                        Open
-                        <ArrowUpRight className="h-3 w-3" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div role="tabpanel" id="obs-panel-conversations" aria-labelledby="obs-tab-conversations" className="flex flex-col pt-3">
+            {conversations.length === 0 ? (
+              <p className="py-6 text-small text-ink-3">No conversations yet. Ask the agent about an email to start one.</p>
+            ) : (
+              <div className="scroll max-h-[480px]">
+                <table className="w-full min-w-[720px] text-small">
+                  <thead className="sticky top-0 bg-surface-page">
+                    <tr className="text-left text-ink-2">
+                      <th className="py-2 pr-3 font-normal">Conversation</th>
+                      <th className="py-2 pr-3 font-normal">About</th>
+                      <th className="py-2 pr-3 font-normal">Title</th>
+                      <th className="py-2 pr-3 text-right font-normal">Turns</th>
+                      <th className="py-2 pr-3 text-right font-normal">Avg latency</th>
+                      <th className="py-2 pr-3 font-normal">Rated</th>
+                      <th className="py-2 font-normal">
+                        <span className="sr-only">Action</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {conversations.map((conv) => (
+                      <tr key={conv.id} className="border-t border-line">
+                        <td className="py-2 pr-3">
+                          <button
+                            type="button"
+                            title="Show this conversation's calls"
+                            onClick={() => {
+                              setSearchId(conv.id);
+                              setChosenTab("calls");
+                            }}
+                            className="font-mono text-meta text-accent-text hover:underline"
+                          >
+                            {conv.id}
+                          </button>
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-meta text-ink-2">{conv.email_id ?? "whole inbox"}</td>
+                        <td className="max-w-[320px] truncate py-2 pr-3">{conv.title}</td>
+                        <td className="py-2 pr-3 text-right font-mono text-meta">{conv.message_count}</td>
+                        <td className="py-2 pr-3 text-right font-mono text-meta">{formatMs(conv.avg_latency_ms)}</td>
+                        <td className="py-2 pr-3 font-mono text-meta text-ink-2">
+                          +{conv.positive_ratings} <span className={conv.negative_ratings ? "text-negative" : ""}>−{conv.negative_ratings}</span>
+                        </td>
+                        <td className="py-2 text-right">
+                          <button type="button" onClick={() => onSelectConversation(conv.id, conv.email_id)} className="btn btn-quiet">
+                            Open
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
-      </div>
-
-      {/* Execution Trace Logs */}
-      <div className="glass border border-line p-5">
-        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium text-ink">
-            LLM Execution Trace Logs ({filteredLogs.length})
-          </h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-3" />
-              <input
-                type="search"
-                value={searchId}
-                onChange={(e) => setSearchId(e.target.value)}
-                placeholder="Filter conversation_id / email_id / hash..."
-                className="input !w-full sm:!w-72 !py-1.5 !pl-8 !text-xs"
-              />
-            </div>
-            <select
-              aria-label="Filter operation"
-              value={operationFilter}
-              onChange={(e) => setOperationFilter(e.target.value)}
-              className="rounded-xl border border-line bg-glass-2 px-2.5 py-1.5 text-xs font-medium text-ink-2"
-            >
-              <option value="all">All Operations</option>
-              <option value="categorize">categorize</option>
-              <option value="extract_actions">extract_actions</option>
-              <option value="chat">chat</option>
-              <option value="generate_draft">generate_draft</option>
-            </select>
-            <select
-              aria-label="Filter status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-line bg-glass-2 px-2.5 py-1.5 text-xs font-medium text-ink-2"
-            >
-              <option value="all">All Statuses</option>
-              <option value="success">success</option>
-              <option value="error">error</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="sleek-scroll max-h-96 overflow-auto rounded-xl border border-line">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-glass backdrop-blur">
-              <tr className="border-b border-line text-xs text-ink-3">
-                <th className="px-3 py-2">Time</th>
-                <th className="px-3 py-2">Op</th>
-                <th className="px-3 py-2">Email / Conv ID</th>
-                <th className="px-3 py-2">Prompt Hash</th>
-                <th className="px-3 py-2">Model</th>
-                <th className="px-3 py-2">Latency</th>
-                <th className="px-3 py-2">Tokens</th>
-                <th className="px-3 py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line tabular-nums">
-              {filteredLogs.map((log) => (
-                <tr
-                  key={log.id}
-                  className="hover:bg-glass"
-                >
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-ink-3">
-                    {new Date(log.started_at).toLocaleTimeString()}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`inline-flex rounded-md px-2 py-0.5 font-mono text-xs font-medium ring-1${
-                        OP_BADGE[log.operation] ??
-                        "bg-glass text-ink-2"
-                      }`}
-                    >
-                      {log.operation}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 font-mono text-xs text-ink-2">
-                    {log.email_id ?? "—"}
-                    {log.conversation_id ? ` · ${log.conversation_id}` : ""}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-xs text-ink-3">
-                    {log.prompt_hash ?? "—"}
-                  </td>
-                  <td className="px-3 py-2 text-xs text-ink-2">
-                    {log.provider}/{log.model}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-ink-2">
-                    {log.latency_ms} ms
-                  </td>
-                  <td className="px-3 py-2 font-mono text-ink-2">
-                    {log.total_tokens}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium${
-                        log.status === "success"
-                          ? "bg-lime/[0.08] text-lime ring-1 ring-lime/30"
-                          : "bg-coral/[0.08] text-coral ring-1 ring-coral/30"
-                      }`}
-                    >
-                      {log.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </div>
     </section>
   );

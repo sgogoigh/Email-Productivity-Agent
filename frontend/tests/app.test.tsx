@@ -272,7 +272,7 @@ describe("Email Productivity Agent UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Observability/ }));
     await waitFor(() => {
-      expect(screen.getByText("Database Connectivity")).toBeInTheDocument();
+      expect(screen.getByText(/SQLite ping/)).toBeInTheDocument();
       expect(screen.getByText("conv-abc123")).toBeInTheDocument();
     });
 

@@ -14,13 +14,7 @@ function walk(dir: string): string[] {
   });
 }
 
-// Files not yet recomposed in the phased rollout (plan §11). Shrinks to empty by phase 6.
-const PENDING = new Set<string>([
-  "src/components/ObservabilityPanel.tsx",
-  "src/components/PromptBrainPanel.tsx",
-]);
-const rel = (f: string) => path.relative(root, f).split(path.sep).join("/");
-const files = walk(path.join(root, "src")).filter((f) => !PENDING.has(rel(f)));
+const files = walk(path.join(root, "src"));
 const code = files.filter((f) => /\.tsx?$/.test(f));
 const css = read("src/app/globals.css");
 const config = read("tailwind.config.ts");
@@ -65,8 +59,7 @@ function hue(hexValue: string): number {
 
 describe("design guard: patterns", () => {
   it("scans a non-empty corpus and each pattern catches its violation", () => {
-    expect(code.length + PENDING.size).toBeGreaterThanOrEqual(10);
-    expect([...PENDING].filter((p) => !walk(path.join(root, "src")).some((f) => rel(f) === p))).toEqual([]);
+    expect(code.length).toBeGreaterThanOrEqual(10);
     expect(GRADIENT.test("bg-gradient-to-r from-teal")).toBe(true);
     expect(BLUR.test("backdrop-blur-glass")).toBe(true);
     expect(TRANSITION_ALL.test('className="transition-all"')).toBe(true);
